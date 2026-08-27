@@ -1,0 +1,5 @@
+# Project policy: this firmware always builds with the ESP Zigbee v2 libraries.
+config OCCUPANCY_FIRMWARE
+    bool
+    default y
+    select ZB_ENABLED

@@ -1,0 +1,30 @@
+name: Host tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: LD2410 parser and driver core
+        shell: cmd
+        run: components\ld2410\test\run_host_tests.cmd
+
+      - name: Occupancy and rich reporting policies
+        shell: cmd
+        run: host_tests\run_policy_tests.cmd
+
+      - name: Zigbee2MQTT converter contract
+        shell: cmd
+        run: node zigbee2mqtt\test_converter.mjs

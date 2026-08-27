@@ -1,0 +1,44 @@
+# Zigbee2MQTT external converter
+
+`esp32_h2_ld2410c.mjs` targets the current Zigbee2MQTT external-converter API and matches both stable Basic-cluster identity fields:
+
+```text
+manufacturerName: Alex
+modelID: ESP32-H2-LD2410C
+```
+
+The converter keeps standard Occupancy Sensing as the primary entity and adds seven restrained radar properties from custom cluster `0xFC00`:
+
+- moving target;
+- stationary target;
+- moving-target distance;
+- stationary-target distance;
+- detection distance;
+- moving energy;
+- stationary energy.
+
+The firmware uses `0xFFFF` as an unavailable distance sentinel. The converter maps it to `null`; it never republishes a retained distance after its target flag clears. Energy is dimensionless `0–100` and deliberately has no electrical-energy unit or device class.
+
+Install the converter through Zigbee2MQTT's supported external-converter mechanism. The runtime MQTT API is:
+
+```text
+topic: zigbee2mqtt/bridge/request/converter/save
+payload: {"name":"esp32_h2_ld2410c.mjs","code":"<complete file contents>"}
+```
+
+The MQTT payload itself must be a JSON-encoded string when sent through Home Assistant's `mqtt.publish` action. A successful request produces `status: ok` on `zigbee2mqtt/bridge/response/converter/save`.
+
+The decoded request's `code` member must also be a primitive string containing
+the complete file. Do not pass a PowerShell `Get-Content` result directly to
+JSON serialization because it can become an object wrapper that Zigbee2MQTT
+rejects as invalid converter code. Read the file as one string instead.
+
+Restart only Zigbee2MQTT after installation. If this device was interviewed before firmware cluster `0xFC00` existed, re-interview the already paired device once and then run device configure. This refreshes the cached endpoint descriptor and lets the converter bind `manuSpecificAlexRadar` to the coordinator. It does not require factory reset, permit join, or re-pairing.
+
+The firmware owns reporting cadence. The converter passes `reporting: false` so it does not install a competing reporting configuration, but its configure hook does create the required custom-cluster binding.
+
+Run the local converter contract test before installation:
+
+```bat
+node zigbee2mqtt\test_converter.mjs
+```

@@ -1,0 +1,3 @@
+dependencies:
+  espressif/esp-zigbee-lib:
+    version: "2.0.4"

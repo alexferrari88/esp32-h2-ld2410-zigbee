@@ -1,0 +1,33 @@
+# Build outputs
+build/
+**/build/
+managed_components/
+sdkconfig
+sdkconfig.old
+
+# Local credentials and service endpoints
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# Host tests
+*.o
+*.obj
+*.exe
+*.gcda
+*.gcno
+*.gcov
+
+# Reference implementations are local research inputs, not project source
+external_refs/
