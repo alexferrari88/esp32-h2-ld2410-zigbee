@@ -81,6 +81,37 @@ corrected to accept the seven read-only telemetry IDs, rebuilt, and flashed
 again without erasing NVS. A follow-up capture showed normal boot, radar
 readback, network restoration, and no recurrence of those warnings.
 
-Remote Zigbee configuration write, mandatory readback, and rollback have not
-yet been physically exercised. They remain blocked on coordinator access
-through Home Assistant.
+## Configuration-control write validation
+
+On 2026-08-28, the current converter was saved successfully, Zigbee2MQTT alone
+was restarted, and the already-paired device completed interview and configure
+without reset or re-pairing. Initial hardware-confirmed values were timeout `5`,
+moving gate `8`, and stationary gate `8`.
+
+The first safe timeout request exposed two issues in precursor revisions. A
+reportable configuration attribute briefly exposed the requested value before
+hardware confirmation; making those attributes non-reporting and performing a
+delayed explicit read removed that optimistic state. The LD2410 also rejected
+a single-parameter `0x0060` payload. Final hardware readback remained `5`, so
+the failure path preserved the confirmed baseline. The driver was then changed
+to send the protocol's complete 18-byte three-parameter record.
+
+The corrected firmware completed these physical cycles:
+
+```text
+presence clear timeout: 5 -> 6 -> 5
+maximum moving gate:     8 -> 7 -> 8
+maximum stationary gate: 8 -> 7 -> 8
+```
+
+For each of the six writes, raw Zigbee2MQTT state retained the previous value
+until the delayed read returned the hardware-confirmed value at approximately
+1.2 seconds. Home Assistant followed the raw confirmed state within 1–31 ms,
+and serial logged the corresponding confirmed field/value. No optimistic Home
+Assistant state or error-level Zigbee2MQTT log occurred. Final controls were
+restored to `5/8/8`.
+
+Afterward, exactly 11 expected entities remained active. The authoritative
+occupancy entity and all seven rich telemetry fields were present in a fresh
+MQTT state payload. Forced mismatch rollback on the current complete-record
+implementation remains unverified.

@@ -8,12 +8,28 @@ const source = fs.readFileSync(converterPath, 'utf8')
     .replace('export default {', 'globalThis.definition = {');
 
 const wrap = (kind) => (args = {}) => ({kind, args});
+const numericWrites = [];
+const numericReads = [];
 const context = {
+    setTimeout: (callback) => callback(),
     Zcl: {DataType: {BOOLEAN: 0x10, UINT8: 0x20, UINT16: 0x21}},
     m: {
         binary: wrap('binary'),
         deviceAddCustomCluster: (name, args) => ({kind: 'customCluster', name, args}),
-        numeric: wrap('numeric'),
+        numeric: (args = {}) => ({
+            kind: 'numeric',
+            args,
+            toZigbee: [{
+                key: [args.name],
+                convertSet: args.access === 'ALL' ? async (...callArgs) => {
+                    numericWrites.push(callArgs);
+                    return {state: {[args.name]: callArgs[2]}};
+                } : undefined,
+                convertGet: args.access === 'ALL' ? async (...callArgs) => {
+                    numericReads.push(callArgs);
+                } : undefined,
+            }],
+        }),
         occupancy: wrap('occupancy'),
     },
 };
@@ -49,15 +65,15 @@ assert.deepEqual(
         maximumStationaryGate: customCluster.args.attributes.maximumStationaryGate,
     })),
     {
-        presenceClearTimeout: {name: 'presenceClearTimeout', ID: 0x0100, type: 0x21},
-        maximumMovingGate: {name: 'maximumMovingGate', ID: 0x0101, type: 0x20},
-        maximumStationaryGate: {name: 'maximumStationaryGate', ID: 0x0102, type: 0x20},
+        presenceClearTimeout: {name: 'presenceClearTimeout', ID: 0x0100, type: 0x21, write: true},
+        maximumMovingGate: {name: 'maximumMovingGate', ID: 0x0101, type: 0x20, write: true},
+        maximumStationaryGate: {name: 'maximumStationaryGate', ID: 0x0102, type: 0x20, write: true},
     },
 );
 console.log('PASS: configuration attributes retain their wire contract');
 
 const controls = context.definition.extend.filter(
-    (entry) => entry.kind === 'numeric' && entry.args.access.includes('SET'),
+    (entry) => entry.kind === 'numeric' && entry.args.access === 'ALL',
 );
 assert.equal(controls.length, 3);
 const timeout = controls.find((entry) => entry.args.name === 'presence_clear_timeout');
@@ -66,7 +82,7 @@ assert.equal(timeout.args.unit, 's');
 assert.equal(timeout.args.valueMin, 0);
 assert.equal(timeout.args.valueMax, 65535);
 assert.equal(timeout.args.valueStep, 1);
-assert.equal(timeout.args.access, 'STATE_SET_GET');
+assert.equal(timeout.args.access, 'ALL');
 assert.equal(timeout.args.reporting, false);
 for (const name of ['maximum_moving_gate', 'maximum_stationary_gate']) {
     const control = controls.find((entry) => entry.args.name === name);
@@ -74,10 +90,19 @@ for (const name of ['maximum_moving_gate', 'maximum_stationary_gate']) {
     assert.equal(control.args.valueMin, 2);
     assert.equal(control.args.valueMax, 8);
     assert.equal(control.args.valueStep, 1);
-    assert.equal(control.args.access, 'STATE_SET_GET');
+    assert.equal(control.args.access, 'ALL');
     assert.equal(control.args.reporting, false);
 }
 console.log('PASS: exactly three restrained configuration controls are writable');
+
+const writeResult = await timeout.toZigbee[0].convertSet(
+    null, timeout.args.name, 6, {mapped: true},
+);
+assert.equal(writeResult, undefined);
+assert.equal(numericWrites.length, 1);
+assert.equal(numericReads.length, 1);
+assert.equal(numericReads[0][1], timeout.args.name);
+console.log('PASS: writes discard optimistic state and read confirmed state');
 
 const exposedNames = context.definition.extend
     .map((entry) => entry.args?.name)

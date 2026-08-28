@@ -4,6 +4,21 @@ import * as m from 'zigbee-herdsman-converters/lib/modernExtend';
 const clusterName = 'manuSpecificAlexRadar';
 const unavailableDistance = 0xffff;
 
+const confirmedNumeric = (args) => {
+    const extension = m.numeric({...args, access: 'ALL'});
+    return {
+        ...extension,
+        toZigbee: extension.toZigbee.map((converter) => ({
+            ...converter,
+            convertSet: async (...callArgs) => {
+                await converter.convertSet(...callArgs);
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                await converter.convertGet(callArgs[0], callArgs[1], callArgs[3]);
+            },
+        })),
+    };
+};
+
 const nullableDistance = (name, attribute, description) => m.numeric({
     name,
     cluster: clusterName,
@@ -33,6 +48,9 @@ export default {
     configure: async (device, coordinatorEndpoint) => {
         const endpoint = device.getEndpoint(1);
         await endpoint.bind(clusterName, coordinatorEndpoint);
+        await endpoint.read(clusterName, [
+            'presenceClearTimeout', 'maximumMovingGate', 'maximumStationaryGate',
+        ]);
     },
     extend: [
         m.deviceAddCustomCluster(clusterName, {
@@ -46,9 +64,15 @@ export default {
                 detectionDistance: {name: 'detectionDistance', ID: 0x0004, type: Zcl.DataType.UINT16},
                 movingEnergy: {name: 'movingEnergy', ID: 0x0005, type: Zcl.DataType.UINT8},
                 stationaryEnergy: {name: 'stationaryEnergy', ID: 0x0006, type: Zcl.DataType.UINT8},
-                presenceClearTimeout: {name: 'presenceClearTimeout', ID: 0x0100, type: Zcl.DataType.UINT16},
-                maximumMovingGate: {name: 'maximumMovingGate', ID: 0x0101, type: Zcl.DataType.UINT8},
-                maximumStationaryGate: {name: 'maximumStationaryGate', ID: 0x0102, type: Zcl.DataType.UINT8},
+                presenceClearTimeout: {
+                    name: 'presenceClearTimeout', ID: 0x0100, type: Zcl.DataType.UINT16, write: true,
+                },
+                maximumMovingGate: {
+                    name: 'maximumMovingGate', ID: 0x0101, type: Zcl.DataType.UINT8, write: true,
+                },
+                maximumStationaryGate: {
+                    name: 'maximumStationaryGate', ID: 0x0102, type: Zcl.DataType.UINT8, write: true,
+                },
             },
             commands: {},
             commandsResponse: {},
@@ -108,35 +132,32 @@ export default {
             valueMax: 100,
             valueStep: 1,
         }),
-        m.numeric({
+        confirmedNumeric({
             name: 'presence_clear_timeout',
             cluster: clusterName,
             attribute: 'presenceClearTimeout',
             description: 'Seconds before presence clears after the radar no longer detects a target',
             unit: 's',
-            access: 'STATE_SET_GET',
             reporting: false,
             valueMin: 0,
             valueMax: 65535,
             valueStep: 1,
         }),
-        m.numeric({
+        confirmedNumeric({
             name: 'maximum_moving_gate',
             cluster: clusterName,
             attribute: 'maximumMovingGate',
             description: 'Farthest LD2410 distance gate used for moving-target detection',
-            access: 'STATE_SET_GET',
             reporting: false,
             valueMin: 2,
             valueMax: 8,
             valueStep: 1,
         }),
-        m.numeric({
+        confirmedNumeric({
             name: 'maximum_stationary_gate',
             cluster: clusterName,
             attribute: 'maximumStationaryGate',
             description: 'Farthest LD2410 distance gate used for stationary-target detection',
-            access: 'STATE_SET_GET',
             reporting: false,
             valueMin: 2,
             valueMax: 8,

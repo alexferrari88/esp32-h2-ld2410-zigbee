@@ -72,13 +72,16 @@ Bluetooth, restart, and factory reset are not ordinary writable Zigbee
 entities.
 
 The custom-cluster write callback validates and queues a request, then
-immediately restores the attribute to its last hardware-confirmed value. A
+immediately restores the attribute to its last hardware-confirmed value. The
+configuration attributes are writable but deliberately non-reporting. A
 dedicated worker owns the blocking UART configuration session. It reads a
-baseline, applies one setting through the official LD2410 API, and requires a
-matching parameter readback before publishing. Setter errors and mismatched or
+baseline, changes the requested field in a complete three-parameter LD2410
+record, writes that record, and requires an exact parameter readback before
+updating the readable attributes. Write errors and mismatched or
 missing readback trigger a best-effort rollback to the baseline value followed
 by a mandatory final read. If final readback is unavailable, the previous
-confirmed Zigbee state is retained.
+confirmed Zigbee state is retained. The converter suppresses optimistic setter
+state, waits one second, and explicitly reads the hardware-confirmed value.
 
 An initial parameter read is required before the writable descriptors are
 registered. If that read fails or returns invalid gate limits, configuration

@@ -33,11 +33,11 @@ The parser deliberately preserves raw LD2410 distances. Consumers must suppress 
 - thread-safe state and parser-counter snapshots;
 - serialized configuration sessions using a recursive mutex;
 - command/ACK correlation, bounded retries, and bounded timeouts;
-- parameter and firmware-version reads;
+- parameter and firmware-version reads, plus complete three-parameter configuration writes;
 - engineering-mode, gate/distance, clear-timeout, per-gate sensitivity, Bluetooth, factory-reset, and restart commands.
 
 The state callback executes on the UART-owner task. Keep it non-blocking and never call a synchronous command function from that callback, because the UART task must remain free to parse the corresponding ACK. The production application queues occupancy publication to a separate task so Zigbee lock acquisition never blocks UART parsing or the Zigbee mainloop.
 
 Maximum moving and stationary gates accept the vendor-documented range 2–8. Sensitivities accept 0–100 for gates 0–8. Configuration writes are acknowledged, but higher-level Zigbee controls must still read back the resulting parameters before reporting success to a user.
 
-The host test command now runs both the original ten parser cases and ten driver-core cases covering frame construction, capacity/range bounds, exact sensitivity payload encoding, vendor-example ACK decoding, ACK matching, bounded retry decisions, online/offline state, and 32-bit clock wrap.
+The host test command now runs both the original ten parser cases and eleven driver-core cases covering frame construction, capacity/range bounds, exact sensitivity and complete configuration payload encoding, vendor-example ACK decoding, ACK matching, bounded retry decisions, online/offline state, and 32-bit clock wrap.

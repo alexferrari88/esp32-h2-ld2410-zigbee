@@ -484,6 +484,38 @@ esp_err_t ld2410_read_firmware_version(ld2410_handle_t handle,
     return finish_session(handle, error);
 }
 
+esp_err_t ld2410_set_parameters(ld2410_handle_t handle,
+                                uint8_t max_moving_gate,
+                                uint8_t max_stationary_gate,
+                                uint16_t presence_clear_timeout_seconds)
+{
+    const ld2410_parameter_write_t parameters[] = {
+        {.parameter = 0x0000U, .value = max_moving_gate},
+        {.parameter = 0x0001U, .value = max_stationary_gate},
+        {.parameter = 0x0002U, .value = presence_clear_timeout_seconds},
+    };
+    uint8_t value[18];
+    size_t length;
+    esp_err_t error;
+    if (handle == NULL || !ld2410_max_gate_is_valid(max_moving_gate) ||
+        !ld2410_max_gate_is_valid(max_stationary_gate)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    length = ld2410_build_parameter_values(
+        value, sizeof(value), parameters,
+        sizeof(parameters) / sizeof(parameters[0]));
+    if (length == 0U) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    error = ld2410_configuration_begin(handle);
+    if (error != ESP_OK) {
+        return error;
+    }
+    error = command_locked(handle, LD2410_COMMAND_SET_PARAMETERS,
+                           value, length, NULL);
+    return finish_session(handle, error);
+}
+
 esp_err_t ld2410_set_max_moving_gate(ld2410_handle_t handle, uint8_t gate)
 {
     return handle == NULL || !ld2410_max_gate_is_valid(gate)

@@ -54,11 +54,11 @@ number.<ieee_address>_maximum_moving_gate
 number.<ieee_address>_maximum_stationary_gate
 ```
 
-The three numeric configuration entities are implemented in the current local
-converter contract but have not yet been installed and exercised on the live
-Home Assistant instance. Firmware reports them only after LD2410 parameter
-readback. Factory reset and per-gate sensitivity controls remain intentionally
-absent.
+The three numeric configuration entities are installed and physically
+validated. The converter discards optimistic setter state, waits one second,
+and explicitly reads the value after the firmware's LD2410 transaction and
+mandatory readback. Factory reset and per-gate sensitivity controls remain
+intentionally absent.
 
 On 2026-08-27, Zigbee2MQTT accepted the converter, restarted cleanly, re-interviewed the existing paired device, and configured the custom-cluster binding with `status: ok`. With the room clear, target flags were `off`, distances were unavailable, and both energies were `0`. The standard occupancy entity remained `off`, available, and unique.
 
@@ -96,6 +96,30 @@ requires a rich target classification to remain stable for 1 second before
 publishing its flag and dependent distance/energy state. Standard occupancy is
 still immediate. Post-fix validation observed no sub-second Boolean chatter;
 occupancy activation led the debounced rich flags by about 1.3–1.5 seconds.
+
+## Configuration validation
+
+On 2026-08-28, Zigbee2MQTT accepted the updated converter, returned online after
+a Zigbee2MQTT-only restart, and completed interview/configure for the existing
+paired device. Home Assistant exposed exactly 11 active expected entities: one
+authoritative occupancy entity, seven rich telemetry entities, and three
+writable numeric controls. Initial hardware-confirmed controls were `5/8/8`.
+
+Each control completed a nearby reversible write and restoration:
+
+```text
+presence_clear_timeout:   5 -> 6 -> 5
+maximum_moving_gate:      8 -> 7 -> 8
+maximum_stationary_gate:  8 -> 7 -> 8
+```
+
+For all six writes, raw state retained the previous value until the confirmed
+read arrived at approximately 1.2 seconds. Home Assistant followed raw state
+within 1–31 ms; it never exposed the requested value optimistically. Firmware
+serial independently confirmed every hardware readback, and Zigbee2MQTT emitted
+no error-level log during the successful cycles. Final controls were restored
+to `5/8/8`. Exactly 11 active entities remained, and a fresh MQTT payload
+contained occupancy plus all seven rich telemetry fields.
 
 ## Pairing validation checklist
 

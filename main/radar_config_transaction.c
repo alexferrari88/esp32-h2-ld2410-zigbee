@@ -21,46 +21,40 @@ static bool request_is_valid(const radar_config_request_t *request)
 static bool operations_are_valid(const radar_config_operations_t *operations)
 {
     return operations != NULL && operations->read != NULL &&
-           operations->set_presence_clear_timeout != NULL &&
-           operations->set_max_moving_gate != NULL &&
-           operations->set_max_stationary_gate != NULL;
+           operations->write != NULL;
 }
 
-static bool apply_value(const radar_config_request_t *request,
-                        const radar_config_operations_t *operations,
-                        void *context,
-                        uint32_t value)
+static radar_config_values_t requested_values(
+    const radar_config_request_t *request,
+    const radar_config_values_t *baseline)
 {
+    radar_config_values_t values = *baseline;
     switch (request->field) {
         case RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT:
-            return operations->set_presence_clear_timeout(context,
-                                                          (uint16_t)value);
+            values.presence_clear_timeout_seconds = (uint16_t)request->value;
+            break;
         case RADAR_CONFIG_MAX_MOVING_GATE:
-            return operations->set_max_moving_gate(context, (uint8_t)value);
+            values.max_moving_gate = (uint8_t)request->value;
+            break;
         case RADAR_CONFIG_MAX_STATIONARY_GATE:
-            return operations->set_max_stationary_gate(context, (uint8_t)value);
+            values.max_stationary_gate = (uint8_t)request->value;
+            break;
         default:
-            return false;
+            break;
     }
+    return values;
 }
 
-static uint32_t selected_value(const radar_config_request_t *request,
-                               const radar_config_values_t *values)
+static bool values_equal(const radar_config_values_t *left,
+                         const radar_config_values_t *right)
 {
-    switch (request->field) {
-        case RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT:
-            return values->presence_clear_timeout_seconds;
-        case RADAR_CONFIG_MAX_MOVING_GATE:
-            return values->max_moving_gate;
-        case RADAR_CONFIG_MAX_STATIONARY_GATE:
-            return values->max_stationary_gate;
-        default:
-            return 0U;
-    }
+    return left->presence_clear_timeout_seconds ==
+               right->presence_clear_timeout_seconds &&
+           left->max_moving_gate == right->max_moving_gate &&
+           left->max_stationary_gate == right->max_stationary_gate;
 }
 
 static radar_config_result_t rollback_and_confirm(
-    const radar_config_request_t *request,
     const radar_config_operations_t *operations,
     void *context,
     const radar_config_values_t *baseline,
@@ -68,8 +62,7 @@ static radar_config_result_t rollback_and_confirm(
 {
     radar_config_values_t final_values;
 
-    (void)apply_value(request, operations, context,
-                      selected_value(request, baseline));
+    (void)operations->write(context, baseline);
     if (!operations->read(context, &final_values)) {
         return RADAR_CONFIG_RESULT_FAILED_UNCONFIRMED;
     }
@@ -84,6 +77,7 @@ radar_config_result_t radar_config_transaction_execute(
     radar_config_values_t *confirmed_shadow)
 {
     radar_config_values_t baseline;
+    radar_config_values_t desired;
     radar_config_values_t readback;
 
     if (!request_is_valid(request) || !operations_are_valid(operations) ||
@@ -93,15 +87,16 @@ radar_config_result_t radar_config_transaction_execute(
     if (!operations->read(operation_context, &baseline)) {
         return RADAR_CONFIG_RESULT_FAILED_UNCONFIRMED;
     }
-    if (!apply_value(request, operations, operation_context, request->value)) {
-        return rollback_and_confirm(request, operations, operation_context,
-                                    &baseline, confirmed_shadow);
+    desired = requested_values(request, &baseline);
+    if (!operations->write(operation_context, &desired)) {
+        return rollback_and_confirm(operations, operation_context, &baseline,
+                                    confirmed_shadow);
     }
     if (operations->read(operation_context, &readback) &&
-        selected_value(request, &readback) == request->value) {
+        values_equal(&readback, &desired)) {
         *confirmed_shadow = readback;
         return RADAR_CONFIG_RESULT_SUCCESS;
     }
-    return rollback_and_confirm(request, operations, operation_context,
-                                &baseline, confirmed_shadow);
+    return rollback_and_confirm(operations, operation_context, &baseline,
+                                confirmed_shadow);
 }

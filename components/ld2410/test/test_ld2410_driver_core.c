@@ -86,6 +86,31 @@ static bool test_sensitivity_parameter_payload(void)
     return true;
 }
 
+static bool test_configuration_parameter_payload(void)
+{
+    const ld2410_parameter_write_t parameters[] = {
+        {.parameter = 0x0000U, .value = 8U},
+        {.parameter = 0x0001U, .value = 7U},
+        {.parameter = 0x0002U, .value = 5U},
+    };
+    static const uint8_t expected[] = {
+        0x00U, 0x00U, 0x08U, 0x00U, 0x00U, 0x00U,
+        0x01U, 0x00U, 0x07U, 0x00U, 0x00U, 0x00U,
+        0x02U, 0x00U, 0x05U, 0x00U, 0x00U, 0x00U,
+    };
+    uint8_t payload[sizeof(expected)];
+    uint8_t frame[LD2410_MAX_COMMAND_FRAME_SIZE];
+    CHECK(ld2410_build_parameter_values(payload, sizeof(payload), parameters,
+                                         sizeof(parameters) / sizeof(parameters[0])) ==
+          sizeof(expected));
+    CHECK(memcmp(payload, expected, sizeof(expected)) == 0);
+    CHECK(ld2410_build_command_frame(frame, sizeof(frame),
+                                     LD2410_COMMAND_SET_PARAMETERS,
+                                     payload, sizeof(payload)) != 0U);
+    CHECK(frame[6] == 0x60U && frame[7] == 0x00U);
+    return true;
+}
+
 static bool test_decode_parameter_ack(void)
 {
     ld2410_ack_data_t ack = {
@@ -198,6 +223,7 @@ int main(void)
         {"frame bounds", test_frame_construction_bounds},
         {"parameter bounds", test_parameter_bounds},
         {"sensitivity payload", test_sensitivity_parameter_payload},
+        {"configuration payload", test_configuration_parameter_payload},
         {"parameter ACK decode", test_decode_parameter_ack},
         {"firmware ACK decode", test_decode_firmware_ack},
         {"ACK matching", test_ack_matching},
@@ -211,6 +237,6 @@ int main(void)
         }
         printf("PASS: %s\n", tests[i].name);
     }
-    puts("All 10 LD2410 driver-core tests passed.");
+    puts("All 11 LD2410 driver-core tests passed.");
     return 0;
 }

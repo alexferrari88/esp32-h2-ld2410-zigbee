@@ -83,6 +83,10 @@ esp_err_t ld2410_configuration_end(ld2410_handle_t handle);
 esp_err_t ld2410_set_engineering_mode(ld2410_handle_t handle, bool enabled);
 esp_err_t ld2410_read_parameters(ld2410_handle_t handle,
                                  ld2410_parameters_t *out_parameters);
+esp_err_t ld2410_set_parameters(ld2410_handle_t handle,
+                                uint8_t max_moving_gate,
+                                uint8_t max_stationary_gate,
+                                uint16_t presence_clear_timeout_seconds);
 esp_err_t ld2410_read_firmware_version(ld2410_handle_t handle,
                                        ld2410_firmware_version_t *out_version);
 esp_err_t ld2410_set_max_moving_gate(ld2410_handle_t handle, uint8_t gate);

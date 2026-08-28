@@ -156,6 +156,18 @@ static void set_radar_attribute_unlocked(uint16_t attribute_id, void *value)
     }
 }
 
+static void set_radar_config_attribute_unlocked(uint16_t attribute_id,
+                                                void *value)
+{
+    const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
+        OCCUPANCY_ENDPOINT, RADAR_CLUSTER_ID, EZB_ZCL_CLUSTER_SERVER,
+        attribute_id, EZB_ZCL_STD_MANUF_CODE, value, false);
+    if (status != EZB_ZCL_STATUS_SUCCESS) {
+        ESP_LOGW(TAG, "Radar configuration attribute 0x%04x update failed: 0x%02x",
+                 attribute_id, status);
+    }
+}
+
 static void restore_radar_attribute_unlocked(uint16_t attribute_id, void *value)
 {
     s_config_local_attribute_update = true;
@@ -175,12 +187,12 @@ static void publish_config_unlocked(const radar_config_values_t *values)
     s_attr_max_moving_gate = values->max_moving_gate;
     s_attr_max_stationary_gate = values->max_stationary_gate;
     s_config_local_attribute_update = true;
-    set_radar_attribute_unlocked(RADAR_ATTR_PRESENCE_CLEAR_TIMEOUT_ID,
-                                 &s_attr_presence_clear_timeout);
-    set_radar_attribute_unlocked(RADAR_ATTR_MAX_MOVING_GATE_ID,
-                                 &s_attr_max_moving_gate);
-    set_radar_attribute_unlocked(RADAR_ATTR_MAX_STATIONARY_GATE_ID,
-                                 &s_attr_max_stationary_gate);
+    set_radar_config_attribute_unlocked(RADAR_ATTR_PRESENCE_CLEAR_TIMEOUT_ID,
+                                        &s_attr_presence_clear_timeout);
+    set_radar_config_attribute_unlocked(RADAR_ATTR_MAX_MOVING_GATE_ID,
+                                        &s_attr_max_moving_gate);
+    set_radar_config_attribute_unlocked(RADAR_ATTR_MAX_STATIONARY_GATE_ID,
+                                        &s_attr_max_stationary_gate);
     s_config_local_attribute_update = false;
 }
 
@@ -323,35 +335,34 @@ static bool config_read_parameters(void *context,
                                    radar_config_values_t *out_values)
 {
     ld2410_parameters_t parameters;
-    if (ld2410_read_parameters((ld2410_handle_t)context, &parameters) != ESP_OK) {
+    const esp_err_t error =
+        ld2410_read_parameters((ld2410_handle_t)context, &parameters);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "Radar configuration parameter read failed: %s",
+                 esp_err_to_name(error));
         return false;
     }
     *out_values = config_values_from_parameters(&parameters);
     return true;
 }
 
-static bool config_set_presence_clear_timeout(void *context, uint16_t seconds)
+static bool config_write_parameters(void *context,
+                                    const radar_config_values_t *values)
 {
-    return ld2410_set_presence_clear_timeout((ld2410_handle_t)context,
-                                              seconds) == ESP_OK;
-}
-
-static bool config_set_max_moving_gate(void *context, uint8_t gate)
-{
-    return ld2410_set_max_moving_gate((ld2410_handle_t)context, gate) == ESP_OK;
-}
-
-static bool config_set_max_stationary_gate(void *context, uint8_t gate)
-{
-    return ld2410_set_max_stationary_gate((ld2410_handle_t)context, gate) ==
-           ESP_OK;
+    const esp_err_t error = ld2410_set_parameters(
+        (ld2410_handle_t)context, values->max_moving_gate,
+        values->max_stationary_gate,
+        values->presence_clear_timeout_seconds);
+    if (error != ESP_OK) {
+        ESP_LOGW(TAG, "Radar configuration write failed: %s",
+                 esp_err_to_name(error));
+    }
+    return error == ESP_OK;
 }
 
 static const radar_config_operations_t RADAR_CONFIG_OPERATIONS = {
     .read = config_read_parameters,
-    .set_presence_clear_timeout = config_set_presence_clear_timeout,
-    .set_max_moving_gate = config_set_max_moving_gate,
-    .set_max_stationary_gate = config_set_max_stationary_gate,
+    .write = config_write_parameters,
 };
 
 static void radar_config_task(void *argument)
@@ -708,7 +719,7 @@ static esp_err_t register_occupancy_endpoint(void)
     const uint8_t radar_attr_access =
         EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_REPORTING;
     const uint8_t radar_config_attr_access =
-        radar_attr_access | EZB_ZCL_ATTR_ACCESS_WRITE;
+        EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_WRITE;
 
     ESP_RETURN_ON_FALSE(device && endpoint && basic && identify && occupancy && radar,
                         ESP_ERR_NO_MEM,

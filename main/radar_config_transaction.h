@@ -27,9 +27,7 @@ typedef struct {
 
 typedef struct {
     bool (*read)(void *context, radar_config_values_t *out_values);
-    bool (*set_presence_clear_timeout)(void *context, uint16_t seconds);
-    bool (*set_max_moving_gate)(void *context, uint8_t gate);
-    bool (*set_max_stationary_gate)(void *context, uint8_t gate);
+    bool (*write)(void *context, const radar_config_values_t *values);
 } radar_config_operations_t;
 
 typedef enum {

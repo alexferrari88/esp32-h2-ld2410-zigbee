@@ -72,7 +72,7 @@ A factory-new device starts network steering automatically. Enable permit-join o
 
 ## Home Assistant entities
 
-The standard Occupancy Sensing entity remains the authoritative presence signal. The external Zigbee2MQTT converter in `zigbee2mqtt/esp32_h2_ld2410c.mjs` additionally exposes moving/stationary targets, their valid distances, overall detection distance, both LD2410 energy values, presence clear timeout, and maximum moving/stationary gates. Configuration writes run in a dedicated worker and are published only after hardware readback; failed or mismatched writes are rolled back and read again. See `zigbee2mqtt/README.md` for installation and upgrade steps.
+The standard Occupancy Sensing entity remains the authoritative presence signal. The external Zigbee2MQTT converter in `zigbee2mqtt/esp32_h2_ld2410c.mjs` additionally exposes moving/stationary targets, their valid distances, overall detection distance, both LD2410 energy values, presence clear timeout, and maximum moving/stationary gates. Configuration writes run in a dedicated worker; the converter discards optimistic setter state and reads the value only after hardware readback. Failed or mismatched writes are rolled back and read again. See `zigbee2mqtt/README.md` for installation and upgrade steps.
 
 ## Documentation
 

@@ -23,7 +23,9 @@ It also exposes exactly three writable numeric controls:
 - maximum moving gate (`2`-`8`);
 - maximum stationary gate (`2`-`8`).
 
-The firmware owns asynchronous write, readback, rollback, and reporting. The
+The firmware owns asynchronous write, readback, and rollback. Configuration
+attributes are deliberately non-reporting; the converter discards optimistic
+setter state, waits one second, and reads the hardware-confirmed value. The
 converter does not expose per-gate sensitivities, Bluetooth, restart, or
 factory reset.
 
@@ -45,7 +47,7 @@ rejects as invalid converter code. Read the file as one string instead.
 
 Restart only Zigbee2MQTT after installation. If this device was interviewed before firmware cluster `0xFC00` existed, re-interview the already paired device once and then run device configure. This refreshes the cached endpoint descriptor and lets the converter bind `manuSpecificAlexRadar` to the coordinator. It does not require factory reset, permit join, or re-pairing.
 
-The firmware owns reporting cadence. The converter passes `reporting: false` so it does not install a competing reporting configuration, but its configure hook does create the required custom-cluster binding.
+The firmware owns telemetry reporting cadence. The converter passes `reporting: false` so it does not install a competing reporting configuration; its configure hook creates the required custom-cluster binding and reads all three confirmed configuration attributes.
 
 Run the local converter contract test before installation:
 
