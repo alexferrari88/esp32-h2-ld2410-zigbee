@@ -62,3 +62,25 @@ flashing without erasing NVS, the shortest observed rich moving transition gap
 increased from 77 ms to 1.210 seconds and the average raw MQTT publication rate
 fell by about 42%. Short bursts remain because each changed attribute is reported
 separately; steady 10 Hz flooding was not observed.
+
+## Configuration-control boot validation
+
+On 2026-08-28, the configuration-control firmware was flashed through the
+ordinary ESP-IDF `flash` action without erasing NVS. Serial output confirmed:
+
+```text
+LD2410 radar started on UART1
+Radar configuration readback: timeout=5 moving_gate=8 stationary_gate=8
+Radar online; valid periodic frames resumed
+Restored commissioned Zigbee network from NVS
+```
+
+The first physical build exposed a custom-cluster validation regression that
+rejected local rich-attribute updates with ZCL status `0x86`. The callback was
+corrected to accept the seven read-only telemetry IDs, rebuilt, and flashed
+again without erasing NVS. A follow-up capture showed normal boot, radar
+readback, network restoration, and no recurrence of those warnings.
+
+Remote Zigbee configuration write, mandatory readback, and rollback have not
+yet been physically exercised. They remain blocked on coordinator access
+through Home Assistant.

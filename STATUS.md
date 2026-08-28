@@ -8,7 +8,7 @@ The minimum end-to-end Zigbee occupancy path is working on real hardware:
 HLK-LD2410C → UART → ESP32-H2 → Zigbee2MQTT → Home Assistant
 ```
 
-The ESP32-H2 is running firmware `0.1.0` with the reusable LD2410 UART/configuration driver, remains paired as a Zigbee router, and exposes the same standard Occupancy Sensing entity in Home Assistant. Custom cluster `0xFC00` and the installed Zigbee2MQTT converter now provide seven rate-limited rich radar entities without changing the occupancy entity identity. The rich binary was flashed without erasing NVS; radar reception, commissioned-network restoration, converter installation, re-interview, binding, and live moving, stationary, combined-target, and clear states were verified. Zigbee configuration controls, factory-reset UX, and broader resilience testing remain in development.
+The ESP32-H2 is running firmware `0.1.0` with the reusable LD2410 UART/configuration driver, remains paired as a Zigbee router, and exposes the same standard Occupancy Sensing entity in Home Assistant. Custom cluster `0xFC00` and the installed Zigbee2MQTT converter provide seven rate-limited rich radar entities without changing the occupancy entity identity. Three restrained configuration controls are now implemented with a dedicated worker, mandatory hardware readback, and rollback; host tests, converter tests, firmware build, ordinary flash, startup parameter readback, radar reception, and commissioned-network restoration are verified. Remote Zigbee configuration writes have not yet been physically exercised. Factory-reset UX and broader resilience testing remain in development.
 
 ## Verified hardware
 
@@ -152,6 +152,11 @@ host_tests\run_policy_tests.cmd
 
 The policy tests compile with MSVC `/W4 /WX` and pass.
 
+A platform-independent configuration transaction suite adds six passing cases
+for all three setter routes, invalid request rejection, baseline-read failure,
+setter failure rollback, mismatched or missing readback, rollback failure, and
+mandatory final hardware readback.
+
 The Zigbee2MQTT converter contract test runs with Node.js and verifies numeric
 ZCL Boolean wire-value mapping, the unavailable-distance sentinel, and unique
 standard occupancy exposure:
@@ -200,6 +205,14 @@ Occupancy reporting:
 
 Rich reporting requires moving/stationary classifications to remain stable for 1 second before publishing the target flag and its dependent distance/energy availability. Standard occupancy and overall detection-distance availability remain immediate. Numeric changes are rate-limited. Reports use Zigbee binding-table addressing. The external converter's configure hook binds custom cluster `0xFC00` to the coordinator; firmware does not hardcode coordinator short address or endpoint.
 
+Custom cluster `0xFC00` also contains three writable, reportable configuration
+attributes: presence clear timeout (`0x0100`, `uint16`), maximum moving gate
+(`0x0101`, `uint8`), and maximum stationary gate (`0x0102`, `uint8`). The
+Zigbee callback never runs UART commands. It restores the post-write attribute
+to the last confirmed value and queues a serialized worker transaction. Only a
+matching LD2410 parameter readback, or an actual final state read after
+rollback, is published.
+
 ## Verified Zigbee commissioning and persistence design
 
 Physical commissioning produced real serial output:
@@ -230,7 +243,9 @@ The device did not report factory-new state or start network steering. The same 
 
 ## Verified Home Assistant integration
 
-All Home Assistant interaction and inspection was performed through the required Home Assistant MCP.
+If necessary to work with Home Assistant, the Home Assistant URL and the Home Assistant token are the following environmental variables:
+- `HOME_ASSISTANT_URL`
+- `HOME_ASSISTANT_TOKEN`
 
 Observed installation:
 
@@ -238,7 +253,7 @@ Observed installation:
 - Zigbee2MQTT version: `2.10.1`.
 - MQTT integration active.
 - No observable evidence of active ZHA.
-- Permit join was enabled through the Home Assistant MCP without restarting or reloading anything else.
+- Permit join was enabled through Home Assistant without restarting or reloading anything else.
 
 The joined device appeared as:
 
@@ -256,7 +271,7 @@ Verified Home Assistant behavior:
 - no unavailable matching entities were visible;
 - an initial `off` state was observed;
 - physical presence produced `on`;
-- the `on` state was read back through the Home Assistant MCP with:
+- the `on` state was read back through Home Assistant with:
 
 ```text
 state: on
@@ -312,13 +327,13 @@ Implemented in source and host-tested where platform-independent:
 - thread-safe state snapshots and configuration functions;
 - engineering mode, parameter and firmware reads, gate/distance limits, clear timeout, gate sensitivities, Bluetooth, factory reset, and radar restart.
 
-The production firmware now queues occupancy changes to a separate publisher task, so UART parsing does not wait for the Zigbee stack lock. The new driver binary was flashed and valid periodic-frame reception was observed. Configuration commands, ACK retries/timeouts, and forced UART overflow recovery remain physically unverified in this refactored implementation.
+The production firmware queues occupancy changes to a separate publisher task, so UART parsing does not wait for the Zigbee stack lock. The configuration-control binary was flashed and valid periodic-frame reception plus initial parameter readback were observed. Configuration writes, rollback, ACK retries/timeouts, and forced UART overflow recovery remain physically unverified in this refactored implementation.
 
-Latest post-refactor build result:
+Latest configuration-control build result:
 
 ```text
 build/esp32_h2_ld2410_zigbee.bin
-size 0x84d80 bytes; 0x7b280 bytes (48%) free in the app partition
+size 0x86a70 bytes; 0x79590 bytes (47%) free in the app partition
 ```
 
 ### Rich radar entities
@@ -341,15 +356,27 @@ LD2410 energy is a dimensionless signal-strength value from 0 to 100. It must no
 
 ### Configuration
 
-Useful candidates:
+Implemented and host-tested:
 
 - presence clear timeout;
-- maximum moving gate/distance;
-- maximum stationary gate/distance;
-- compact sensitivity controls or presets;
-- restart, identify, and protected factory reset.
+- maximum moving gate;
+- maximum stationary gate;
+- asynchronous serialized worker;
+- baseline read, setter call, mandatory readback, rollback, and final read;
+- confirmed-only Zigbee publication;
+- converter contract that exposes exactly these three writable controls.
 
-Avoid creating 20–30 noisy default entities. Per-gate controls should be advanced/disabled by default or omitted unless a clean UX is available.
+The firmware was flashed without erasing NVS on 2026-08-28. Physical startup
+readback returned timeout `5`, maximum moving gate `8`, and maximum stationary
+gate `8`; periodic frames resumed and the commissioned network restored. An
+initial validation-callback regression affecting local rich updates was found
+in serial output, corrected, rebuilt, and reflashed; the follow-up capture had
+no recurrence.
+
+Remote Zigbee write/readback and forced rollback remain physically unverified
+because live Home Assistant access was unavailable in the current task.
+Per-gate controls remain omitted, and factory reset is not exposed as an
+ordinary writable entity.
 
 ### Reporting throttling
 
@@ -421,4 +448,4 @@ Still to exercise physically:
 - Existing Zigbee2MQTT external-converter paths could not be inspected through that interface.
 - Raw Zigbee2MQTT interview flags and full device-registry metadata were not exposed through the bot's accessible entity-state interface.
 - Moving-only, stationary-only, combined-target, and clear states have been observed across all seven rich entities. The post-debounce verification ended occupied after a later re-entry, so that run alone does not establish a final sustained-clear endpoint; clear behavior and the 60-second refresh were established in the preceding capture.
-- The reusable driver receives live periodic frames after reboot, but its configuration-command, negative-ACK, retry/timeout, restart-command, factory-reset-command, and forced-overflow paths have not yet been physically exercised.
+- Initial LD2410 parameter readback through the reusable driver is now physically verified. Remote configuration write/readback, rollback, negative-ACK, retry/timeout, restart-command, factory-reset-command, and forced-overflow paths remain physically unverified.

@@ -2,7 +2,7 @@
 
 A direct Zigbee presence sensor built from an ESP32-H2-DevKitM-1 and HLK-LD2410C. The ESP32-H2 reads the radar over UART and joins Home Assistant's Zigbee network directly; there is no Wi-Fi, MQTT transport from the device, or secondary bridge MCU.
 
-The standard Zigbee Occupancy Sensing cluster is the authoritative presence signal. An optional Zigbee2MQTT external converter adds moving/stationary classification, distances, and energy while keeping the baseline occupancy entity interoperable.
+The standard Zigbee Occupancy Sensing cluster is the authoritative presence signal. An optional Zigbee2MQTT external converter adds moving/stationary classification, distances, energy, and three restrained LD2410 configuration controls while keeping the baseline occupancy entity interoperable.
 
 > [!IMPORTANT]
 > This is working hardware firmware under active development. Protected commissioning/reset controls and broader failure-injection testing are not complete. Read [STATUS.md](STATUS.md) before deploying it unattended.
@@ -72,7 +72,7 @@ A factory-new device starts network steering automatically. Enable permit-join o
 
 ## Home Assistant entities
 
-The standard Occupancy Sensing entity remains the authoritative presence signal. The external Zigbee2MQTT converter in `zigbee2mqtt/esp32_h2_ld2410c.mjs` additionally exposes moving/stationary targets, their valid distances, overall detection distance, and both LD2410 energy values. See `zigbee2mqtt/README.md` for installation and upgrade steps.
+The standard Occupancy Sensing entity remains the authoritative presence signal. The external Zigbee2MQTT converter in `zigbee2mqtt/esp32_h2_ld2410c.mjs` additionally exposes moving/stationary targets, their valid distances, overall detection distance, both LD2410 energy values, presence clear timeout, and maximum moving/stationary gates. Configuration writes run in a dedicated worker and are published only after hardware readback; failed or mismatched writes are rolled back and read again. See `zigbee2mqtt/README.md` for installation and upgrade steps.
 
 ## Documentation
 

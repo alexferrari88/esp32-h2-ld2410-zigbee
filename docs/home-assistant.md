@@ -1,6 +1,8 @@
 # Home Assistant integration
 
-All inspection and validation of the live Home Assistant installation must be performed through the Home Assistant MCP.
+If necessary to work with Home Assistant, the Home Assistant URL and the Home Assistant token are the following environmental variables:
+- `HOME_ASSISTANT_URL`
+- `HOME_ASSISTANT_TOKEN`
 
 ## Inspected installation
 
@@ -47,11 +49,20 @@ sensor.<ieee_address>_stationary_target_distance
 sensor.<ieee_address>_detection_distance
 sensor.<ieee_address>_moving_energy
 sensor.<ieee_address>_stationary_energy
+number.<ieee_address>_presence_clear_timeout
+number.<ieee_address>_maximum_moving_gate
+number.<ieee_address>_maximum_stationary_gate
 ```
+
+The three numeric configuration entities are implemented in the current local
+converter contract but have not yet been installed and exercised on the live
+Home Assistant instance. Firmware reports them only after LD2410 parameter
+readback. Factory reset and per-gate sensitivity controls remain intentionally
+absent.
 
 On 2026-08-27, Zigbee2MQTT accepted the converter, restarted cleanly, re-interviewed the existing paired device, and configured the custom-cluster binding with `status: ok`. With the room clear, target flags were `off`, distances were unavailable, and both energies were `0`. The standard occupancy entity remained `off`, available, and unique.
 
-After flashing the reusable-driver refactor and rebooting without erasing NVS, the Home Assistant MCP read back:
+After flashing the reusable-driver refactor and rebooting without erasing NVS, Home Assistant read back:
 
 ```text
 entity_id: binary_sensor.<ieee_address>_occupancy
@@ -88,7 +99,7 @@ occupancy activation led the debounced rich flags by about 1.3–1.5 seconds.
 
 ## Pairing validation checklist
 
-After joining, use the Home Assistant MCP to verify:
+After joining, verify in Home Assistant:
 
 - device interview completed;
 - manufacturer is `Alex`;

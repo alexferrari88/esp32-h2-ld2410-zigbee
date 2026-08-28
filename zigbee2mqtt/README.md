@@ -17,6 +17,16 @@ The converter keeps standard Occupancy Sensing as the primary entity and adds se
 - moving energy;
 - stationary energy.
 
+It also exposes exactly three writable numeric controls:
+
+- presence clear timeout (`0`-`65535` seconds);
+- maximum moving gate (`2`-`8`);
+- maximum stationary gate (`2`-`8`).
+
+The firmware owns asynchronous write, readback, rollback, and reporting. The
+converter does not expose per-gate sensitivities, Bluetooth, restart, or
+factory reset.
+
 The firmware uses `0xFFFF` as an unavailable distance sentinel. The converter maps it to `null`; it never republishes a retained distance after its target flag clears. Energy is dimensionless `0–100` and deliberately has no electrical-energy unit or device class.
 
 Install the converter through Zigbee2MQTT's supported external-converter mechanism. The runtime MQTT API is:

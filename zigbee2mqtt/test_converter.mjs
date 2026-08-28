@@ -12,7 +12,7 @@ const context = {
     Zcl: {DataType: {BOOLEAN: 0x10, UINT8: 0x20, UINT16: 0x21}},
     m: {
         binary: wrap('binary'),
-        deviceAddCustomCluster: wrap('customCluster'),
+        deviceAddCustomCluster: (name, args) => ({kind: 'customCluster', name, args}),
         numeric: wrap('numeric'),
         occupancy: wrap('occupancy'),
     },
@@ -39,3 +39,51 @@ console.log('PASS: unavailable distance sentinel maps to null');
 
 assert.equal(context.definition.extend.filter((entry) => entry.kind === 'occupancy').length, 1);
 console.log('PASS: standard occupancy extend remains unique');
+
+const customCluster = context.definition.extend.find((entry) => entry.kind === 'customCluster');
+assert.ok(customCluster);
+assert.deepEqual(
+    JSON.parse(JSON.stringify({
+        presenceClearTimeout: customCluster.args.attributes.presenceClearTimeout,
+        maximumMovingGate: customCluster.args.attributes.maximumMovingGate,
+        maximumStationaryGate: customCluster.args.attributes.maximumStationaryGate,
+    })),
+    {
+        presenceClearTimeout: {name: 'presenceClearTimeout', ID: 0x0100, type: 0x21},
+        maximumMovingGate: {name: 'maximumMovingGate', ID: 0x0101, type: 0x20},
+        maximumStationaryGate: {name: 'maximumStationaryGate', ID: 0x0102, type: 0x20},
+    },
+);
+console.log('PASS: configuration attributes retain their wire contract');
+
+const controls = context.definition.extend.filter(
+    (entry) => entry.kind === 'numeric' && entry.args.access.includes('SET'),
+);
+assert.equal(controls.length, 3);
+const timeout = controls.find((entry) => entry.args.name === 'presence_clear_timeout');
+assert.ok(timeout);
+assert.equal(timeout.args.unit, 's');
+assert.equal(timeout.args.valueMin, 0);
+assert.equal(timeout.args.valueMax, 65535);
+assert.equal(timeout.args.valueStep, 1);
+assert.equal(timeout.args.access, 'STATE_SET_GET');
+assert.equal(timeout.args.reporting, false);
+for (const name of ['maximum_moving_gate', 'maximum_stationary_gate']) {
+    const control = controls.find((entry) => entry.args.name === name);
+    assert.ok(control);
+    assert.equal(control.args.valueMin, 2);
+    assert.equal(control.args.valueMax, 8);
+    assert.equal(control.args.valueStep, 1);
+    assert.equal(control.args.access, 'STATE_SET_GET');
+    assert.equal(control.args.reporting, false);
+}
+console.log('PASS: exactly three restrained configuration controls are writable');
+
+const exposedNames = context.definition.extend
+    .map((entry) => entry.args?.name)
+    .filter((name) => typeof name === 'string');
+for (const forbidden of ['sensitivity', 'factory', 'reset', 'bluetooth', 'restart']) {
+    assert.ok(!exposedNames.some((name) => name.toLowerCase().includes(forbidden)));
+}
+assert.ok(!exposedNames.some((name) => /gate_[0-8]/i.test(name)));
+console.log('PASS: hazardous and per-gate controls remain unexposed');

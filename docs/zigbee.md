@@ -44,6 +44,9 @@ It also provides custom server cluster `0xFC00` for LD2410-specific data:
 | Detection distance | `0x0004` | `uint16`, cm |
 | Moving energy | `0x0005` | `uint8`, 0-100 |
 | Stationary energy | `0x0006` | `uint8`, 0-100 |
+| Presence clear timeout | `0x0100` | writable `uint16`, seconds |
+| Maximum moving gate | `0x0101` | writable `uint8`, 2-8 |
+| Maximum stationary gate | `0x0102` | writable `uint8`, 2-8 |
 
 Occupancy attribute `0x0000` is authoritative. Every boolean transition is written locally and reported immediately; duplicate radar frames are suppressed.
 
@@ -60,3 +63,24 @@ Numeric measurement reporting uses a 1-second minimum interval, a 60-second
 maximum refresh, 25 cm distance changes, and 5-point energy changes. Inactive
 distance attributes use `0xFFFF`; the converter maps that sentinel to unavailable
 rather than publishing stale radar fields.
+
+## Radar configuration controls
+
+Only three high-value controls are exposed by default: presence clear timeout,
+maximum moving gate, and maximum stationary gate. Per-gate sensitivities,
+Bluetooth, restart, and factory reset are not ordinary writable Zigbee
+entities.
+
+The custom-cluster write callback validates and queues a request, then
+immediately restores the attribute to its last hardware-confirmed value. A
+dedicated worker owns the blocking UART configuration session. It reads a
+baseline, applies one setting through the official LD2410 API, and requires a
+matching parameter readback before publishing. Setter errors and mismatched or
+missing readback trigger a best-effort rollback to the baseline value followed
+by a mandatory final read. If final readback is unavailable, the previous
+confirmed Zigbee state is retained.
+
+An initial parameter read is required before the writable descriptors are
+registered. If that read fails or returns invalid gate limits, configuration
+controls are omitted for that boot while standard occupancy and rich telemetry
+continue.

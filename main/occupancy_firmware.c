@@ -12,6 +12,7 @@
 #include "freertos/timers.h"
 #include "ld2410.h"
 #include "nvs_flash.h"
+#include "radar_config_transaction.h"
 #include "radar_policy.h"
 #include "radar_zigbee_contract.h"
 #include "rich_reporting_policy.h"
@@ -20,6 +21,8 @@
 #define RADAR_OFFLINE_TIMEOUT_MS 3000U
 #define RADAR_POLICY_QUEUE_SIZE 8U
 #define RADAR_PUBLISH_TASK_STACK_SIZE 3072U
+#define RADAR_CONFIG_QUEUE_SIZE 8U
+#define RADAR_CONFIG_TASK_STACK_SIZE 4096U
 #define STEERING_RETRY_MS 5000U
 #define ZIGBEE_MAX_CHILDREN 10
 #define ZIGBEE_CHANNEL_MASK 0x07FFF800UL
@@ -30,12 +33,17 @@ static const uint8_t MODEL_IDENTIFIER[] = "\x10" "ESP32-H2-LD2410C";
 static const uint8_t SW_BUILD_ID[] = "\x05" "0.1.0";
 
 static QueueHandle_t s_radar_policy_queue;
+static QueueHandle_t s_radar_config_queue;
 static ld2410_handle_t s_radar;
 static TimerHandle_t s_commission_retry_timer;
 static radar_policy_t s_policy;
 static rich_reporting_policy_t s_rich_policy;
 static portMUX_TYPE s_policy_lock = portMUX_INITIALIZER_UNLOCKED;
+static portMUX_TYPE s_config_lock = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool s_zigbee_ready;
+static bool s_config_local_attribute_update;
+static bool s_config_confirmed_valid;
+static radar_config_values_t s_config_confirmed;
 
 typedef struct {
     radar_policy_result_t occupancy;
@@ -49,6 +57,41 @@ static uint16_t s_attr_stationary_distance = RICH_DISTANCE_UNAVAILABLE;
 static uint16_t s_attr_detection_distance = RICH_DISTANCE_UNAVAILABLE;
 static uint8_t s_attr_moving_energy;
 static uint8_t s_attr_stationary_energy;
+static uint16_t s_attr_presence_clear_timeout;
+static uint8_t s_attr_max_moving_gate;
+static uint8_t s_attr_max_stationary_gate;
+
+static radar_config_values_t config_values_from_parameters(
+    const ld2410_parameters_t *parameters)
+{
+    const radar_config_values_t values = {
+        .presence_clear_timeout_seconds =
+            parameters->presence_clear_timeout_seconds,
+        .max_moving_gate = parameters->max_moving_gate,
+        .max_stationary_gate = parameters->max_stationary_gate,
+    };
+    return values;
+}
+
+static bool get_confirmed_config(radar_config_values_t *out_values)
+{
+    bool valid;
+    portENTER_CRITICAL(&s_config_lock);
+    valid = s_config_confirmed_valid;
+    if (valid) {
+        *out_values = s_config_confirmed;
+    }
+    portEXIT_CRITICAL(&s_config_lock);
+    return valid;
+}
+
+static void store_confirmed_config(const radar_config_values_t *values)
+{
+    portENTER_CRITICAL(&s_config_lock);
+    s_config_confirmed = *values;
+    s_config_confirmed_valid = true;
+    portEXIT_CRITICAL(&s_config_lock);
+}
 
 static void publish_occupancy_unlocked(bool occupied, bool force_report)
 {
@@ -111,6 +154,43 @@ static void set_radar_attribute_unlocked(uint16_t attribute_id, void *value)
     } else {
         report_radar_attribute_unlocked(attribute_id);
     }
+}
+
+static void restore_radar_attribute_unlocked(uint16_t attribute_id, void *value)
+{
+    s_config_local_attribute_update = true;
+    const ezb_zcl_status_t status = ezb_zcl_set_attr_value(
+        OCCUPANCY_ENDPOINT, RADAR_CLUSTER_ID, EZB_ZCL_CLUSTER_SERVER,
+        attribute_id, EZB_ZCL_STD_MANUF_CODE, value, false);
+    s_config_local_attribute_update = false;
+    if (status != EZB_ZCL_STATUS_SUCCESS) {
+        ESP_LOGW(TAG, "Radar attribute 0x%04x restore failed: 0x%02x",
+                 attribute_id, status);
+    }
+}
+
+static void publish_config_unlocked(const radar_config_values_t *values)
+{
+    s_attr_presence_clear_timeout = values->presence_clear_timeout_seconds;
+    s_attr_max_moving_gate = values->max_moving_gate;
+    s_attr_max_stationary_gate = values->max_stationary_gate;
+    s_config_local_attribute_update = true;
+    set_radar_attribute_unlocked(RADAR_ATTR_PRESENCE_CLEAR_TIMEOUT_ID,
+                                 &s_attr_presence_clear_timeout);
+    set_radar_attribute_unlocked(RADAR_ATTR_MAX_MOVING_GATE_ID,
+                                 &s_attr_max_moving_gate);
+    set_radar_attribute_unlocked(RADAR_ATTR_MAX_STATIONARY_GATE_ID,
+                                 &s_attr_max_stationary_gate);
+    s_config_local_attribute_update = false;
+}
+
+static void publish_confirmed_config(const radar_config_values_t *values)
+{
+    if (!s_zigbee_ready || !esp_zigbee_lock_acquire(portMAX_DELAY)) {
+        return;
+    }
+    publish_config_unlocked(values);
+    esp_zigbee_lock_release();
 }
 
 static void publish_rich_unlocked(const rich_reporting_result_t *result)
@@ -239,6 +319,230 @@ static void radar_publish_task(void *argument)
     }
 }
 
+static bool config_read_parameters(void *context,
+                                   radar_config_values_t *out_values)
+{
+    ld2410_parameters_t parameters;
+    if (ld2410_read_parameters((ld2410_handle_t)context, &parameters) != ESP_OK) {
+        return false;
+    }
+    *out_values = config_values_from_parameters(&parameters);
+    return true;
+}
+
+static bool config_set_presence_clear_timeout(void *context, uint16_t seconds)
+{
+    return ld2410_set_presence_clear_timeout((ld2410_handle_t)context,
+                                              seconds) == ESP_OK;
+}
+
+static bool config_set_max_moving_gate(void *context, uint8_t gate)
+{
+    return ld2410_set_max_moving_gate((ld2410_handle_t)context, gate) == ESP_OK;
+}
+
+static bool config_set_max_stationary_gate(void *context, uint8_t gate)
+{
+    return ld2410_set_max_stationary_gate((ld2410_handle_t)context, gate) ==
+           ESP_OK;
+}
+
+static const radar_config_operations_t RADAR_CONFIG_OPERATIONS = {
+    .read = config_read_parameters,
+    .set_presence_clear_timeout = config_set_presence_clear_timeout,
+    .set_max_moving_gate = config_set_max_moving_gate,
+    .set_max_stationary_gate = config_set_max_stationary_gate,
+};
+
+static void radar_config_task(void *argument)
+{
+    (void)argument;
+    radar_config_request_t request;
+    for (;;) {
+        if (xQueueReceive(s_radar_config_queue, &request, portMAX_DELAY) !=
+            pdTRUE) {
+            continue;
+        }
+
+        radar_config_values_t confirmed;
+        if (!get_confirmed_config(&confirmed)) {
+            ESP_LOGW(TAG, "Rejected radar configuration without a confirmed baseline");
+            continue;
+        }
+
+        const esp_err_t begin_error = ld2410_configuration_begin(s_radar);
+        if (begin_error != ESP_OK) {
+            ESP_LOGW(TAG, "Radar configuration session failed to start: %s",
+                     esp_err_to_name(begin_error));
+            continue;
+        }
+        const radar_config_result_t result = radar_config_transaction_execute(
+            &request, &RADAR_CONFIG_OPERATIONS, s_radar, &confirmed);
+        const esp_err_t end_error = ld2410_configuration_end(s_radar);
+        if (end_error != ESP_OK) {
+            ESP_LOGW(TAG, "Radar configuration session failed to close: %s",
+                     esp_err_to_name(end_error));
+        }
+
+        if (result == RADAR_CONFIG_RESULT_SUCCESS) {
+            store_confirmed_config(&confirmed);
+            publish_confirmed_config(&confirmed);
+            ESP_LOGI(TAG, "Radar configuration 0x%02x confirmed at %lu",
+                     (unsigned)request.field, (unsigned long)request.value);
+        } else if (result == RADAR_CONFIG_RESULT_FAILED_CONFIRMED) {
+            store_confirmed_config(&confirmed);
+            publish_confirmed_config(&confirmed);
+            ESP_LOGW(TAG, "Radar configuration 0x%02x failed; final hardware state confirmed",
+                     (unsigned)request.field);
+        } else {
+            ESP_LOGW(TAG, "Radar configuration 0x%02x failed without final readback",
+                     (unsigned)request.field);
+        }
+    }
+}
+
+static esp_err_t start_radar_configuration(void)
+{
+    ld2410_parameters_t parameters;
+    const esp_err_t read_error = ld2410_read_parameters(s_radar, &parameters);
+    if (read_error != ESP_OK) {
+        ESP_LOGW(TAG,
+                 "Radar configuration controls disabled for this boot; initial read failed: %s",
+                 esp_err_to_name(read_error));
+        return ESP_OK;
+    }
+
+    const radar_config_values_t confirmed =
+        config_values_from_parameters(&parameters);
+    if (!ld2410_max_gate_is_valid(confirmed.max_moving_gate) ||
+        !ld2410_max_gate_is_valid(confirmed.max_stationary_gate)) {
+        ESP_LOGW(TAG,
+                 "Radar configuration controls disabled for this boot; readback gates are invalid");
+        return ESP_OK;
+    }
+    store_confirmed_config(&confirmed);
+    s_attr_presence_clear_timeout = confirmed.presence_clear_timeout_seconds;
+    s_attr_max_moving_gate = confirmed.max_moving_gate;
+    s_attr_max_stationary_gate = confirmed.max_stationary_gate;
+
+    s_radar_config_queue = xQueueCreate(RADAR_CONFIG_QUEUE_SIZE,
+                                         sizeof(radar_config_request_t));
+    if (s_radar_config_queue == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (xTaskCreate(radar_config_task, "radar_config",
+                    RADAR_CONFIG_TASK_STACK_SIZE, NULL, 5, NULL) != pdPASS) {
+        vQueueDelete(s_radar_config_queue);
+        s_radar_config_queue = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    ESP_LOGI(TAG,
+             "Radar configuration readback: timeout=%u moving_gate=%u stationary_gate=%u",
+             (unsigned)confirmed.presence_clear_timeout_seconds,
+             (unsigned)confirmed.max_moving_gate,
+             (unsigned)confirmed.max_stationary_gate);
+    return ESP_OK;
+}
+
+static ezb_zcl_status_t radar_config_check_value(uint16_t attribute_id,
+                                                  uint8_t endpoint_id,
+                                                  void *value)
+{
+    radar_config_values_t confirmed;
+    if (endpoint_id != OCCUPANCY_ENDPOINT || value == NULL) {
+        return EZB_ZCL_STATUS_INVALID_VALUE;
+    }
+    if (!get_confirmed_config(&confirmed) || s_radar_config_queue == NULL) {
+        return EZB_ZCL_STATUS_WAIT_FOR_DATA;
+    }
+    switch (attribute_id) {
+    case RADAR_ATTR_MOVING_TARGET_ID:
+    case RADAR_ATTR_STATIONARY_TARGET_ID:
+    case RADAR_ATTR_MOVING_DISTANCE_ID:
+    case RADAR_ATTR_STATIONARY_DISTANCE_ID:
+    case RADAR_ATTR_DETECTION_DISTANCE_ID:
+    case RADAR_ATTR_MOVING_ENERGY_ID:
+    case RADAR_ATTR_STATIONARY_ENERGY_ID:
+        /* These attributes remain read-only over Zigbee. The handler is also
+         * consulted for local firmware updates, which must stay valid. */
+        return EZB_ZCL_STATUS_SUCCESS;
+    case RADAR_ATTR_PRESENCE_CLEAR_TIMEOUT_ID:
+        return EZB_ZCL_STATUS_SUCCESS;
+    case RADAR_ATTR_MAX_MOVING_GATE_ID:
+    case RADAR_ATTR_MAX_STATIONARY_GATE_ID: {
+        const uint8_t gate = *(const uint8_t *)value;
+        return gate >= 2U && gate <= 8U ? EZB_ZCL_STATUS_SUCCESS
+                                        : EZB_ZCL_STATUS_INVALID_VALUE;
+    }
+    default:
+        return EZB_ZCL_STATUS_UNSUP_ATTRIB;
+    }
+}
+
+static void radar_config_write_attribute(uint8_t endpoint_id,
+                                         uint16_t attribute_id,
+                                         void *new_value,
+                                         uint16_t manufacturer_code)
+{
+    (void)manufacturer_code;
+    radar_config_values_t confirmed;
+    radar_config_request_t request;
+    if (s_config_local_attribute_update ||
+        endpoint_id != OCCUPANCY_ENDPOINT || new_value == NULL ||
+        !get_confirmed_config(&confirmed)) {
+        return;
+    }
+
+    switch (attribute_id) {
+    case RADAR_ATTR_PRESENCE_CLEAR_TIMEOUT_ID:
+        request = (radar_config_request_t){
+            .field = RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT,
+            .value = *(const uint16_t *)new_value,
+        };
+        restore_radar_attribute_unlocked(attribute_id,
+                                         &confirmed.presence_clear_timeout_seconds);
+        break;
+    case RADAR_ATTR_MAX_MOVING_GATE_ID:
+        request = (radar_config_request_t){
+            .field = RADAR_CONFIG_MAX_MOVING_GATE,
+            .value = *(const uint8_t *)new_value,
+        };
+        restore_radar_attribute_unlocked(attribute_id,
+                                         &confirmed.max_moving_gate);
+        break;
+    case RADAR_ATTR_MAX_STATIONARY_GATE_ID:
+        request = (radar_config_request_t){
+            .field = RADAR_CONFIG_MAX_STATIONARY_GATE,
+            .value = *(const uint8_t *)new_value,
+        };
+        restore_radar_attribute_unlocked(attribute_id,
+                                         &confirmed.max_stationary_gate);
+        break;
+    default:
+        return;
+    }
+
+    if (s_radar_config_queue == NULL ||
+        xQueueSend(s_radar_config_queue, &request, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "Radar configuration queue full; request discarded");
+    }
+}
+
+static void radar_custom_cluster_init(uint8_t endpoint_id)
+{
+    (void)endpoint_id;
+    const ezb_zcl_custom_cluster_handlers_t handlers = {
+        .cluster_id = RADAR_CLUSTER_ID,
+        .cluster_role = EZB_ZCL_CLUSTER_SERVER,
+        .check_value_cb = radar_config_check_value,
+        .write_attr_cb = radar_config_write_attribute,
+        .cmd_disc_cb = NULL,
+        .process_cmd_cb = NULL,
+    };
+    const ezb_err_t error = ezb_zcl_custom_cluster_handlers_register(&handlers);
+    ESP_ERROR_CHECK(esp_zigbee_err_to_esp(error));
+}
+
 static esp_err_t start_radar(void)
 {
     ld2410_config_t config = LD2410_CONFIG_DEFAULT();
@@ -321,6 +625,10 @@ static bool zigbee_signal_handler(const ezb_app_signal_t *signal)
         if (rich.report_mask != 0U) {
             publish_rich_unlocked(&rich);
         }
+        radar_config_values_t confirmed_config;
+        if (get_confirmed_config(&confirmed_config)) {
+            publish_config_unlocked(&confirmed_config);
+        }
 
         if (ezb_bdb_is_factory_new()) {
             ESP_LOGI(TAG, "Factory-new device; starting network steering");
@@ -392,13 +700,15 @@ static esp_err_t register_occupancy_endpoint(void)
 
     const ezb_zcl_custom_cluster_config_t radar_config = {
         .cluster_id = RADAR_CLUSTER_ID,
-        .init_func = NULL,
+        .init_func = radar_custom_cluster_init,
         .deinit_func = NULL,
     };
     ezb_zcl_cluster_desc_t radar = ezb_zcl_custom_create_cluster_desc(
         &radar_config, EZB_ZCL_CLUSTER_SERVER);
     const uint8_t radar_attr_access =
         EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_REPORTING;
+    const uint8_t radar_config_attr_access =
+        radar_attr_access | EZB_ZCL_ATTR_ACCESS_WRITE;
 
     ESP_RETURN_ON_FALSE(device && endpoint && basic && identify && occupancy && radar,
                         ESP_ERR_NO_MEM,
@@ -438,6 +748,26 @@ static esp_err_t register_occupancy_endpoint(void)
                             EZB_ZCL_ATTR_TYPE_UINT8, radar_attr_access,
                             &s_attr_stationary_energy),
                         TAG, "Stationary-energy attribute failed");
+    if (s_config_confirmed_valid) {
+        ESP_RETURN_ON_ERROR(ezb_zcl_custom_cluster_desc_add_attr(
+                                radar, RADAR_ATTR_PRESENCE_CLEAR_TIMEOUT_ID,
+                                EZB_ZCL_ATTR_TYPE_UINT16,
+                                radar_config_attr_access,
+                                &s_attr_presence_clear_timeout),
+                            TAG, "Presence-clear-timeout attribute failed");
+        ESP_RETURN_ON_ERROR(ezb_zcl_custom_cluster_desc_add_attr(
+                                radar, RADAR_ATTR_MAX_MOVING_GATE_ID,
+                                EZB_ZCL_ATTR_TYPE_UINT8,
+                                radar_config_attr_access,
+                                &s_attr_max_moving_gate),
+                            TAG, "Maximum-moving-gate attribute failed");
+        ESP_RETURN_ON_ERROR(ezb_zcl_custom_cluster_desc_add_attr(
+                                radar, RADAR_ATTR_MAX_STATIONARY_GATE_ID,
+                                EZB_ZCL_ATTR_TYPE_UINT8,
+                                radar_config_attr_access,
+                                &s_attr_max_stationary_gate),
+                            TAG, "Maximum-stationary-gate attribute failed");
+    }
     ESP_RETURN_ON_ERROR(ezb_af_endpoint_add_cluster_desc(endpoint, basic), TAG,
                         "Basic cluster registration failed");
     ESP_RETURN_ON_ERROR(ezb_af_endpoint_add_cluster_desc(endpoint, identify), TAG,
@@ -492,6 +822,7 @@ void app_main(void)
     rich_reporting_policy_init(&s_rich_policy);
     ESP_ERROR_CHECK(start_radar());
     ESP_LOGI(TAG, "LD2410 radar started on UART1");
+    ESP_ERROR_CHECK(start_radar_configuration());
 
     s_commission_retry_timer = xTimerCreate("zb_retry", pdMS_TO_TICKS(STEERING_RETRY_MS),
                                              pdFALSE, NULL, commission_retry_timer_callback);

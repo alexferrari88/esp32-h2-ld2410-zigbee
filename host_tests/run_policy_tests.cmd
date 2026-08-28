@@ -11,4 +11,8 @@ if errorlevel 1 exit /b %errorlevel%
 cl /nologo /std:c11 /W4 /WX /Imain main\rich_reporting_policy.c host_tests\test_rich_reporting_policy.c /Fe:host_tests\build\test_rich_reporting_policy.exe /Fo:host_tests\build\
 if errorlevel 1 exit /b %errorlevel%
 host_tests\build\test_rich_reporting_policy.exe
+if errorlevel 1 exit /b %errorlevel%
+cl /nologo /std:c11 /W4 /WX /Imain main\radar_config_transaction.c host_tests\test_radar_config_transaction.c /Fe:host_tests\build\test_radar_config_transaction.exe /Fo:host_tests\build\
+if errorlevel 1 exit /b %errorlevel%
+host_tests\build\test_radar_config_transaction.exe
 exit /b %errorlevel%
