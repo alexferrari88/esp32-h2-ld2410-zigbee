@@ -1,6 +1,6 @@
 # Home Assistant integration
 
-All inspection and validation of the live Home Assistant installation must be performed through the `home-assistant-bot` profile inside Hermes.
+All inspection and validation of the live Home Assistant installation must be performed through the Home Assistant MCP.
 
 ## Inspected installation
 
@@ -51,7 +51,7 @@ sensor.<ieee_address>_stationary_energy
 
 On 2026-08-27, Zigbee2MQTT accepted the converter, restarted cleanly, re-interviewed the existing paired device, and configured the custom-cluster binding with `status: ok`. With the room clear, target flags were `off`, distances were unavailable, and both energies were `0`. The standard occupancy entity remained `off`, available, and unique.
 
-After flashing the reusable-driver refactor and rebooting without erasing NVS, `home-assistant-bot` read back:
+After flashing the reusable-driver refactor and rebooting without erasing NVS, the Home Assistant MCP read back:
 
 ```text
 entity_id: binary_sensor.<ieee_address>_occupancy
@@ -88,7 +88,7 @@ occupancy activation led the debounced rich flags by about 1.3–1.5 seconds.
 
 ## Pairing validation checklist
 
-After joining, use `home-assistant-bot` to verify:
+After joining, use the Home Assistant MCP to verify:
 
 - device interview completed;
 - manufacturer is `Alex`;

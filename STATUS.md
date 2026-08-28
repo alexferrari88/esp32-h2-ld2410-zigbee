@@ -230,7 +230,7 @@ The device did not report factory-new state or start network steering. The same 
 
 ## Verified Home Assistant integration
 
-All Home Assistant interaction and inspection was performed through the required `home-assistant-bot` profile inside Hermes.
+All Home Assistant interaction and inspection was performed through the required Home Assistant MCP.
 
 Observed installation:
 
@@ -238,7 +238,7 @@ Observed installation:
 - Zigbee2MQTT version: `2.10.1`.
 - MQTT integration active.
 - No observable evidence of active ZHA.
-- Permit join was enabled through `home-assistant-bot` without restarting or reloading anything else.
+- Permit join was enabled through the Home Assistant MCP without restarting or reloading anything else.
 
 The joined device appeared as:
 
@@ -256,7 +256,7 @@ Verified Home Assistant behavior:
 - no unavailable matching entities were visible;
 - an initial `off` state was observed;
 - physical presence produced `on`;
-- the `on` state was read back through `home-assistant-bot` with:
+- the `on` state was read back through the Home Assistant MCP with:
 
 ```text
 state: on
