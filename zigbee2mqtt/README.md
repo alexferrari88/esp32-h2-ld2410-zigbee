@@ -19,9 +19,11 @@ The converter keeps standard Occupancy Sensing as the primary entity and adds se
 
 It also exposes exactly three writable numeric controls:
 
-- presence clear timeout (`0`-`65535` seconds);
-- maximum moving gate (`2`-`8`);
-- maximum stationary gate (`2`-`8`).
+- presence clear timeout (`5`-`65535` seconds);
+- minimum distance gate (`0`-`13`);
+- maximum distance gate (`0`-`13`, inclusive).
+
+Firmware 0.2.0 and this converter target LD2412S. The model identity and filename are intentionally unchanged. Minimum/maximum gate controls share one range for both target types; minimum must not exceed maximum. LD2410 attributes `0x0101`/`0x0102` are retired, not reinterpreted. LD2412 range controls use `0x0103`/`0x0104`.
 
 The firmware owns asynchronous write, readback, and rollback. Configuration
 attributes are deliberately non-reporting; the converter discards optimistic

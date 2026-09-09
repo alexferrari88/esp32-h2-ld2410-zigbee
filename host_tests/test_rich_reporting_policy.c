@@ -79,6 +79,9 @@ static void test_brief_target_chatter_is_suppressed(void)
 
 static void test_measurements_are_thresholded_and_throttled(void)
 {
+    assert(RICH_MEASUREMENT_MIN_INTERVAL_MS == 5000U);
+    assert(RICH_MEASUREMENT_MAX_INTERVAL_MS == 300000U);
+
     rich_reporting_policy_t policy;
     rich_reporting_policy_init(&policy);
     rich_radar_sample_t sample = {
@@ -93,18 +96,23 @@ static void test_measurements_are_thresholded_and_throttled(void)
     sample.moving_distance_cm = 150U;
     sample.detection_distance_cm = 150U;
     sample.moving_energy = 60U;
-    assert(rich_reporting_policy_on_sample(&policy, 500U, &sample).report_mask == 0U);
+    assert(rich_reporting_policy_on_sample(
+               &policy, RICH_MEASUREMENT_MIN_INTERVAL_MS / 2U, &sample)
+               .report_mask == 0U);
 
     sample.moving_distance_cm = 120U;
     sample.detection_distance_cm = 120U;
     sample.moving_energy = 54U;
-    assert(rich_reporting_policy_on_sample(&policy, 1000U, &sample).report_mask == 0U);
+    assert(rich_reporting_policy_on_sample(
+               &policy, RICH_MEASUREMENT_MIN_INTERVAL_MS - 1U, &sample)
+               .report_mask == 0U);
 
     sample.moving_distance_cm = 125U;
     sample.detection_distance_cm = 125U;
     sample.moving_energy = 55U;
-    const uint32_t mask =
-        rich_reporting_policy_on_sample(&policy, 1001U, &sample).report_mask;
+    const uint32_t mask = rich_reporting_policy_on_sample(
+                              &policy, RICH_MEASUREMENT_MIN_INTERVAL_MS, &sample)
+                              .report_mask;
     assert(mask == (RICH_REPORT_MOVING_DISTANCE |
                     RICH_REPORT_DETECTION_DISTANCE |
                     RICH_REPORT_MOVING_ENERGY));

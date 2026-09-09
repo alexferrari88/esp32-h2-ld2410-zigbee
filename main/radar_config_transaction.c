@@ -9,10 +9,10 @@ static bool request_is_valid(const radar_config_request_t *request)
     }
     switch (request->field) {
         case RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT:
-            return request->value <= UINT16_MAX;
-        case RADAR_CONFIG_MAX_MOVING_GATE:
-        case RADAR_CONFIG_MAX_STATIONARY_GATE:
-            return request->value >= 2U && request->value <= 8U;
+            return request->value >= 5U && request->value <= UINT16_MAX;
+        case RADAR_CONFIG_MINIMUM_GATE:
+        case RADAR_CONFIG_MAXIMUM_GATE:
+            return request->value <= 13U;
         default:
             return false;
     }
@@ -33,11 +33,11 @@ static radar_config_values_t requested_values(
         case RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT:
             values.presence_clear_timeout_seconds = (uint16_t)request->value;
             break;
-        case RADAR_CONFIG_MAX_MOVING_GATE:
-            values.max_moving_gate = (uint8_t)request->value;
+        case RADAR_CONFIG_MINIMUM_GATE:
+            values.minimum_gate = (uint8_t)request->value;
             break;
-        case RADAR_CONFIG_MAX_STATIONARY_GATE:
-            values.max_stationary_gate = (uint8_t)request->value;
+        case RADAR_CONFIG_MAXIMUM_GATE:
+            values.maximum_gate = (uint8_t)request->value;
             break;
         default:
             break;
@@ -50,8 +50,9 @@ static bool values_equal(const radar_config_values_t *left,
 {
     return left->presence_clear_timeout_seconds ==
                right->presence_clear_timeout_seconds &&
-           left->max_moving_gate == right->max_moving_gate &&
-           left->max_stationary_gate == right->max_stationary_gate;
+           left->minimum_gate == right->minimum_gate &&
+           left->maximum_gate == right->maximum_gate &&
+           left->out_polarity == right->out_polarity;
 }
 
 static radar_config_result_t rollback_and_confirm(
@@ -88,6 +89,9 @@ radar_config_result_t radar_config_transaction_execute(
         return RADAR_CONFIG_RESULT_FAILED_UNCONFIRMED;
     }
     desired = requested_values(request, &baseline);
+    if (desired.minimum_gate > desired.maximum_gate) {
+        return RADAR_CONFIG_RESULT_INVALID_REQUEST;
+    }
     if (!operations->write(operation_context, &desired)) {
         return rollback_and_confirm(operations, operation_context, &baseline,
                                     confirmed_shadow);

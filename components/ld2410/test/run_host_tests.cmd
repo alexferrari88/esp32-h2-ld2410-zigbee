@@ -11,4 +11,8 @@ if errorlevel 1 exit /b %errorlevel%
 cl /nologo /std:c11 /W4 /WX /Icomponents\ld2410\include components\ld2410\test\test_ld2410_driver_core.c components\ld2410\ld2410_driver_core.c /Fe:components\ld2410\test\build\test_ld2410_driver_core.exe
 if errorlevel 1 exit /b %errorlevel%
 components\ld2410\test\build\test_ld2410_driver_core.exe
+if errorlevel 1 exit /b %errorlevel%
+cl /nologo /std:c11 /W4 /WX /Icomponents\ld2410\include components\ld2410\test\test_ld2412.c components\ld2410\ld2410_parser.c components\ld2410\ld2410_driver_core.c components\ld2410\ld2412_core.c /Fe:components\ld2410\test\build\test_ld2412.exe
+if errorlevel 1 exit /b %errorlevel%
+components\ld2410\test\build\test_ld2412.exe
 exit /b %errorlevel%

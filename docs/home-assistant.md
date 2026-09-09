@@ -1,5 +1,7 @@
 # Home Assistant integration
 
+> LD2412S migration completed on 2026-09-09. Firmware 0.2.0 changes the radar protocol and range controls while retaining Zigbee identity. See [migration evidence](ld2412s-migration.md). Earlier LD2410 evidence below is historical, not proof of LD2412S behavior.
+
 If necessary to work with Home Assistant, the Home Assistant URL and the Home Assistant token are the following environmental variables:
 - `HOME_ASSISTANT_URL`
 - `HOME_ASSISTANT_TOKEN`
@@ -88,8 +90,9 @@ deliberate physical positioning.
 Those remaining states were subsequently observed in a 150.8-second physical
 capture. All seven rich entities exercised live and normalized correctly on
 clear, while the standard occupancy entity remained unique and stable across
-moving/stationary mode changes. Identical clear payloads at approximately
-60 seconds confirmed the refresh behavior.
+moving/stationary mode changes. Under the earlier 60-second refresh policy,
+identical clear payloads at approximately 60 seconds confirmed that behavior. The
+current 5-minute refresh has not yet been physically timed.
 
 That capture also revealed moving-target classification chatter. Firmware now
 requires a rich target classification to remain stable for 1 second before

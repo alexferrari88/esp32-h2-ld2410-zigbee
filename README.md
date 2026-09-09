@@ -1,8 +1,8 @@
-# ESP32-H2 LD2410C Zigbee Presence Sensor
+# ESP32-H2 LD2412S Zigbee Presence Sensor
 
-A direct Zigbee presence sensor built from an ESP32-H2-DevKitM-1 and HLK-LD2410C. The ESP32-H2 reads the radar over UART and joins Home Assistant's Zigbee network directly; there is no Wi-Fi, MQTT transport from the device, or secondary bridge MCU.
+A direct Zigbee presence sensor built from an ESP32-H2-DevKitM-1 and HLK-LD2412S. The ESP32-H2 reads the radar over UART and joins Home Assistant's Zigbee network directly; there is no Wi-Fi, MQTT transport from the device, or secondary bridge MCU.
 
-The standard Zigbee Occupancy Sensing cluster is the authoritative presence signal. An optional Zigbee2MQTT external converter adds moving/stationary classification, distances, energy, and three restrained LD2410 configuration controls while keeping the baseline occupancy entity interoperable.
+The standard Zigbee Occupancy Sensing cluster is the authoritative presence signal. An optional Zigbee2MQTT external converter adds moving/stationary classification, distances, energy, and three restrained LD2412 configuration controls while keeping the baseline occupancy entity interoperable.
 
 > [!IMPORTANT]
 > This is working hardware firmware under active development. Protected commissioning/reset controls and broader failure-injection testing are not complete. Read [STATUS.md](STATUS.md) before deploying it unattended.
@@ -15,16 +15,24 @@ The standard Zigbee Occupancy Sensing cluster is the authoritative presence sign
 
 ## Wiring
 
-| ESP32-H2-DevKitM-1 | HLK-LD2410C |
+| ESP32-H2-DevKitM-1 | HLK-LD2412S |
 |---|---|
-| 5V | VCC |
+| 5V | +5V |
 | GND | GND |
 | GPIO10 (UART RX) | TX |
 | GPIO11 (UART TX) | RX |
 
-LD2410C UART: 256000 baud, 8 data bits, no parity, 1 stop bit. `OUT` is not connected.
+LD2412S UART: 115200 baud, 8 data bits, no parity, 1 stop bit. `OUT` is not connected.
 
-## Development gates
+After the UART driver starts, production firmware asks the LD2412S to disable its
+unused Bluetooth radio. A rejected or timed-out command is logged as a warning and
+does not prevent radar sensing or Zigbee startup.
+
+The commissioned model identifier and converter filename remain `ESP32-H2-LD2410C` / `esp32_h2_ld2410c.mjs` to preserve identity. Firmware 0.2.0 targets LD2412S; the original LD2410 driver profile remains host-tested. See [LD2412S migration](docs/ld2412s-migration.md).
+
+Leave the LD2412S `3V3` and `OUT` pins unconnected when powering through `+5V`.
+
+## Historical LD2410 development gates
 
 1. ESP32-H2 identity and hello-world boot
 2. Live LD2410C UART frames and decoded target measurements
@@ -72,7 +80,7 @@ A factory-new device starts network steering automatically. Enable permit-join o
 
 ## Home Assistant entities
 
-The standard Occupancy Sensing entity remains the authoritative presence signal. The external Zigbee2MQTT converter in `zigbee2mqtt/esp32_h2_ld2410c.mjs` additionally exposes moving/stationary targets, their valid distances, overall detection distance, both LD2410 energy values, presence clear timeout, and maximum moving/stationary gates. Configuration writes run in a dedicated worker; the converter discards optimistic setter state and reads the value only after hardware readback. Failed or mismatched writes are rolled back and read again. See `zigbee2mqtt/README.md` for installation and upgrade steps.
+The standard Occupancy Sensing entity remains the authoritative presence signal. The external Zigbee2MQTT converter in `zigbee2mqtt/esp32_h2_ld2410c.mjs` additionally exposes moving/stationary targets, their valid distances, overall detection distance, both LD2412 energy values, presence clear timeout, and minimum/maximum distance gates. Configuration writes run in a dedicated worker; the converter discards optimistic setter state and reads the value only after hardware readback. Failed or mismatched writes are rolled back and read again. See `zigbee2mqtt/README.md` for installation and upgrade steps.
 
 ## Documentation
 

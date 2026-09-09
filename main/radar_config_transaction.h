@@ -10,14 +10,15 @@ extern "C" {
 
 typedef enum {
     RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT = 0,
-    RADAR_CONFIG_MAX_MOVING_GATE,
-    RADAR_CONFIG_MAX_STATIONARY_GATE,
+    RADAR_CONFIG_MINIMUM_GATE,
+    RADAR_CONFIG_MAXIMUM_GATE,
 } radar_config_field_t;
 
 typedef struct {
     uint16_t presence_clear_timeout_seconds;
-    uint8_t max_moving_gate;
-    uint8_t max_stationary_gate;
+    uint8_t minimum_gate;
+    uint8_t maximum_gate;
+    uint8_t out_polarity;
 } radar_config_values_t;
 
 typedef struct {

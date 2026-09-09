@@ -44,7 +44,7 @@ static size_t find_header(const uint8_t *bytes, size_t length, size_t start)
     return length;
 }
 
-static bool payload_length_valid(frame_kind_t kind, uint16_t payload_length)
+static bool payload_length_valid(frame_kind_t kind, uint16_t payload_length, bool ld2412)
 {
     if (payload_length > LD2410_MAX_PAYLOAD_SIZE) {
         return false;
@@ -52,25 +52,26 @@ static bool payload_length_valid(frame_kind_t kind, uint16_t payload_length)
     if (kind == FRAME_ACK) {
         return payload_length >= 4U;
     }
-    return payload_length >= 13U;
+    return payload_length >= (ld2412 ? 11U : 13U);
 }
 
-static bool periodic_payload_valid(const uint8_t *payload, uint16_t length)
+static bool periodic_payload_valid(const uint8_t *payload, uint16_t length, bool ld2412)
 {
     if (payload[1] != 0xaaU || payload[2] > 3U ||
-        payload[length - 2U] != 0x55U || payload[length - 1U] != 0x00U) {
+        payload[length - 2U] != 0x55U || (!ld2412 && payload[length - 1U] != 0x00U)) {
         return false;
     }
     if (payload[0] == 0x02U) {
-        return length == 13U;
+        return length == (ld2412 ? 11U : 13U);
     }
     if (payload[0] == 0x01U) {
-        return length >= 33U;
+        return ld2412 ? (length == 43U && payload[9] == 13U && payload[10] == 13U)
+                      : length >= 33U;
     }
     return false;
 }
 
-static bool frame_valid(const uint8_t *frame, size_t available)
+static bool frame_valid(const uint8_t *frame, size_t available, bool ld2412)
 {
     const frame_kind_t kind = header_kind(frame);
     uint16_t payload_length;
@@ -81,7 +82,7 @@ static bool frame_valid(const uint8_t *frame, size_t available)
         return false;
     }
     payload_length = read_le16(frame + 4U);
-    if (!payload_length_valid(kind, payload_length)) {
+    if (!payload_length_valid(kind, payload_length, ld2412)) {
         return false;
     }
     frame_length = (size_t)payload_length + 10U;
@@ -92,7 +93,7 @@ static bool frame_valid(const uint8_t *frame, size_t available)
     if (memcmp(frame + 6U + payload_length, footer, 4U) != 0) {
         return false;
     }
-    return kind != FRAME_PERIODIC || periodic_payload_valid(frame + 6U, payload_length);
+    return kind != FRAME_PERIODIC || periodic_payload_valid(frame + 6U, payload_length, ld2412);
 }
 
 static void discard_prefix(ld2410_parser_t *parser, size_t count, bool dropped)
@@ -141,13 +142,18 @@ static void emit_periodic(ld2410_parser_t *parser,
     data->moving_energy = payload[5];
     data->stationary_distance_cm = read_le16(payload + 6U);
     data->stationary_energy = payload[8];
-    data->detection_distance_cm = read_le16(payload + 9U);
+    /* LD2412 has no independent detection-distance field. Prefer the moving
+     * distance when both targets exist, matching the upstream LD2412 component. */
+    data->detection_distance_cm = parser->ld2412
+        ? (data->moving_target ? data->moving_distance_cm
+           : data->stationary_target ? data->stationary_distance_cm : 0U)
+        : read_le16(payload + 9U);
     if (data->engineering) {
-        data->max_moving_gate = payload[11];
-        data->max_stationary_gate = payload[12];
-        for (i = 0U; i < LD2410_GATE_COUNT; ++i) {
-            data->moving_gate_energy[i] = payload[13U + i];
-            data->stationary_gate_energy[i] = payload[22U + i];
+        data->max_moving_gate = payload[parser->ld2412 ? 9U : 11U];
+        data->max_stationary_gate = payload[parser->ld2412 ? 10U : 12U];
+        for (i = 0U; i < (parser->ld2412 ? LD2412_GATE_COUNT : LD2410_GATE_COUNT); ++i) {
+            data->moving_gate_energy[i] = payload[(parser->ld2412 ? 11U : 13U) + i];
+            data->stationary_gate_energy[i] = payload[(parser->ld2412 ? 25U : 22U) + i];
         }
     }
     if (parser->callback != NULL) {
@@ -179,7 +185,7 @@ static bool later_complete_frame_exists(const ld2410_parser_t *parser,
 
     while (candidate < parser->buffered_length) {
         if (frame_valid(parser->buffer + candidate,
-                        parser->buffered_length - candidate)) {
+                        parser->buffered_length - candidate, parser->ld2412)) {
             *position = candidate;
             return true;
         }
@@ -216,7 +222,7 @@ static void process_buffer(ld2410_parser_t *parser)
 
         kind = header_kind(parser->buffer);
         payload_length = read_le16(parser->buffer + 4U);
-        if (!payload_length_valid(kind, payload_length)) {
+        if (!payload_length_valid(kind, payload_length, parser->ld2412)) {
             parser->counters.malformed_frames++;
             if (payload_length > LD2410_MAX_PAYLOAD_SIZE) {
                 parser->counters.overflows++;
@@ -235,7 +241,7 @@ static void process_buffer(ld2410_parser_t *parser)
             return;
         }
 
-        if (!frame_valid(parser->buffer, parser->buffered_length)) {
+        if (!frame_valid(parser->buffer, parser->buffered_length, parser->ld2412)) {
             parser->counters.malformed_frames++;
             discard_prefix(parser, 1U, true);
             continue;
@@ -294,4 +300,11 @@ void ld2410_parser_clear_buffer(ld2410_parser_t *parser)
     }
     parser->counters.dropped_bytes += (uint32_t)parser->buffered_length;
     parser->buffered_length = 0U;
+}
+
+void ld2410_parser_init_ld2412(ld2410_parser_t *parser,
+                              ld2410_event_callback_t callback, void *user_data)
+{
+    ld2410_parser_init(parser, callback, user_data);
+    if (parser != NULL) parser->ld2412 = true;
 }

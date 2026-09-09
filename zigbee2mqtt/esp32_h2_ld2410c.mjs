@@ -37,6 +37,7 @@ const nullableDistance = (name, attribute, description) => m.numeric({
     },
 });
 
+// Keep the commissioned Zigbee model and filename stable through the radar swap.
 export default {
     fingerprint: [{
         modelID: 'ESP32-H2-LD2410C',
@@ -44,12 +45,12 @@ export default {
     }],
     model: 'ESP32-H2-LD2410C',
     vendor: 'Alex',
-    description: 'ESP32-H2 Zigbee presence sensor with HLK-LD2410C radar',
+    description: 'ESP32-H2 Zigbee presence sensor with HLK-LD2412S radar (preserved device identity)',
     configure: async (device, coordinatorEndpoint) => {
         const endpoint = device.getEndpoint(1);
         await endpoint.bind(clusterName, coordinatorEndpoint);
         await endpoint.read(clusterName, [
-            'presenceClearTimeout', 'maximumMovingGate', 'maximumStationaryGate',
+            'presenceClearTimeout', 'minimumDistanceGate', 'maximumDistanceGate',
         ]);
     },
     extend: [
@@ -67,11 +68,11 @@ export default {
                 presenceClearTimeout: {
                     name: 'presenceClearTimeout', ID: 0x0100, type: Zcl.DataType.UINT16, write: true,
                 },
-                maximumMovingGate: {
-                    name: 'maximumMovingGate', ID: 0x0101, type: Zcl.DataType.UINT8, write: true,
+                minimumDistanceGate: {
+                    name: 'minimumDistanceGate', ID: 0x0103, type: Zcl.DataType.UINT8, write: true,
                 },
-                maximumStationaryGate: {
-                    name: 'maximumStationaryGate', ID: 0x0102, type: Zcl.DataType.UINT8, write: true,
+                maximumDistanceGate: {
+                    name: 'maximumDistanceGate', ID: 0x0104, type: Zcl.DataType.UINT8, write: true,
                 },
             },
             commands: {},
@@ -114,7 +115,7 @@ export default {
             name: 'moving_energy',
             cluster: clusterName,
             attribute: 'movingEnergy',
-            description: 'Dimensionless LD2410 moving-target signal energy',
+            description: 'Dimensionless LD2412 moving-target signal energy',
             access: 'STATE_GET',
             reporting: false,
             valueMin: 0,
@@ -125,7 +126,7 @@ export default {
             name: 'stationary_energy',
             cluster: clusterName,
             attribute: 'stationaryEnergy',
-            description: 'Dimensionless LD2410 stationary-target signal energy',
+            description: 'Dimensionless LD2412 stationary-target signal energy',
             access: 'STATE_GET',
             reporting: false,
             valueMin: 0,
@@ -139,28 +140,28 @@ export default {
             description: 'Seconds before presence clears after the radar no longer detects a target',
             unit: 's',
             reporting: false,
-            valueMin: 0,
+            valueMin: 5,
             valueMax: 65535,
             valueStep: 1,
         }),
         confirmedNumeric({
-            name: 'maximum_moving_gate',
+            name: 'minimum_distance_gate',
             cluster: clusterName,
-            attribute: 'maximumMovingGate',
-            description: 'Farthest LD2410 distance gate used for moving-target detection',
+            attribute: 'minimumDistanceGate',
+            description: 'Nearest LD2412 distance gate, shared by moving and stationary detection',
             reporting: false,
-            valueMin: 2,
-            valueMax: 8,
+            valueMin: 0,
+            valueMax: 13,
             valueStep: 1,
         }),
         confirmedNumeric({
-            name: 'maximum_stationary_gate',
+            name: 'maximum_distance_gate',
             cluster: clusterName,
-            attribute: 'maximumStationaryGate',
-            description: 'Farthest LD2410 distance gate used for stationary-target detection',
+            attribute: 'maximumDistanceGate',
+            description: 'Farthest LD2412 distance gate (inclusive), shared by moving and stationary detection',
             reporting: false,
-            valueMin: 2,
-            valueMax: 8,
+            valueMin: 0,
+            valueMax: 13,
             valueStep: 1,
         }),
     ],

@@ -1,6 +1,12 @@
 # Hardware validation
 
+> LD2412S migration completed on 2026-09-09. Firmware 0.2.0 changes the radar protocol and range controls while retaining Zigbee identity. See [migration evidence](ld2412s-migration.md). Earlier LD2410 evidence below is historical, not proof of LD2412S behavior.
+
 Hardware evidence is deliberately collected before Zigbee is added.
+
+Production firmware defaults to warning-level logging to avoid routine console
+activity. Temporarily select `CONFIG_LOG_DEFAULT_LEVEL_INFO=y` in the local
+configuration when collecting the informational startup traces shown below.
 
 ## Gate 1: ESP32-H2
 
@@ -52,9 +58,10 @@ This verifies post-refactor periodic UART reception and commissioned-network res
 
 Physical validation on 2026-08-27 exercised moving-only, stationary-only,
 combined-target, and clear classifications across the seven custom-cluster
-entities. Standard occupancy remained the single authoritative entity. A clear
-hold produced identical normalized measurement payloads after approximately
-60 seconds without steady raw-frame-rate Zigbee traffic.
+entities. Standard occupancy remained the single authoritative entity. Under the
+then-current 60-second refresh policy, a clear hold produced identical normalized
+measurement payloads after approximately 60 seconds without steady raw-frame-rate
+Zigbee traffic. The current 5-minute refresh has not yet been physically timed.
 
 The initial capture also exposed rapid moving-target classification chatter.
 After adding a 1-second stability requirement to rich target flags only and

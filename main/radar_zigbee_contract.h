@@ -15,4 +15,8 @@
 #define RADAR_ATTR_MAX_MOVING_GATE_ID         0x0101U
 #define RADAR_ATTR_MAX_STATIONARY_GATE_ID     0x0102U
 
+/* LD2412 shared range controls use new IDs; never reinterpret LD2410 IDs. */
+#define RADAR_ATTR_MINIMUM_GATE_ID 0x0103U
+#define RADAR_ATTR_MAXIMUM_GATE_ID 0x0104U
+
 #endif

@@ -1,6 +1,8 @@
 # Status
 
-## Summary
+> LD2412S migration completed on 2026-09-09. Firmware 0.2.0 changes the radar protocol and range controls while retaining Zigbee identity. See [migration evidence](docs/ld2412s-migration.md). Earlier LD2410 evidence below is historical, not proof of LD2412S behavior.
+
+## Historical LD2410 summary
 
 The minimum end-to-end Zigbee occupancy path is working on real hardware:
 
@@ -141,7 +143,7 @@ Host-tested behavior includes:
 - active target distances are retained independently.
 - 1-second stable rich target and distance/energy availability transitions;
 - 25 cm distance and 5-point energy change thresholds;
-- a 1-second minimum interval and 60-second maximum refresh;
+- a 5-second minimum interval and 5-minute maximum refresh;
 - inactive energy normalization to zero and inactive distance normalization to `0xFFFF`.
 
 Test command:
@@ -350,11 +352,23 @@ Implemented in source and host-tested where platform-independent:
 
 The production firmware queues occupancy changes to a separate publisher task, so UART parsing does not wait for the Zigbee stack lock. The configuration-control binary was flashed and valid periodic-frame reception, initial parameter readback, and all three reversible configuration write cycles were observed. A controlled rejected-write path on the preceding single-parameter implementation verified final hardware readback and preservation of the confirmed baseline. Forced mismatch, negative-ACK retry/timeout, and UART overflow recovery remain physically unverified in the current complete-record implementation.
 
-Latest configuration-control build result:
+Production startup now makes a warning-only attempt to disable the LD2410C
+Bluetooth radio, and the default application log level is warning. Both changes
+build successfully; the Bluetooth state and resulting current reduction have not
+yet been measured on hardware.
+
+On 2026-08-28, the warning-level binary was flashed through the ordinary ESP-IDF
+`flash` target without erasing NVS. The bootloader, application, and partition
+table writes passed SHA verification, the board hard-reset, and the application
+image loaded from offset `0x10000`. No Bluetooth-disable or startup warning was
+emitted during the monitored boot. Zigbee restoration and current consumption
+were not measured in that run.
+
+Latest production build result:
 
 ```text
 build/esp32_h2_ld2410_zigbee.bin
-size 0x86b20 bytes; 0x794e0 bytes (47%) free in the app partition
+size 0x85c00 bytes; 0x7a400 bytes (48%) free in the app partition
 ```
 
 ### Rich radar entities
@@ -403,14 +417,16 @@ reset is not exposed as an ordinary writable entity.
 
 ### Reporting throttling
 
-Implemented policy keeps standard occupancy immediate, requires rich target flags and their dependent values to remain stable for 1 second, uses a 1-second numeric minimum interval, 25 cm distance changes, 5-point energy changes, and a 60-second refresh. Host tests cover seven rich-policy cases.
+Implemented policy keeps standard occupancy immediate, requires rich target flags and their dependent values to remain stable for 1 second, uses a 5-second numeric minimum interval, 25 cm distance changes, 5-point energy changes, and a 5-minute refresh. Host tests cover seven rich-policy cases.
 
-Physical validation on 2026-08-27 observed moving-only, stationary-only,
+Physical validation on 2026-08-27, under the earlier 60-second refresh policy,
+observed moving-only, stationary-only,
 combined-target, and clear states across all seven rich entities. The standard
 occupancy entity remained unique and on across target-mode changes, then cleared
 before the rich stationary fields. Identical normalized clear payloads arrived
-at approximately 60 seconds, proving the maximum refresh without steady 10 Hz
-traffic.
+at approximately 60 seconds, proving that earlier maximum refresh without steady
+10 Hz traffic. The current 5-minute refresh is host-tested but not yet physically
+timed.
 
 The first capture exposed 25 moving-target transitions with gaps as short as
 77 ms and 195 raw MQTT publications over 150.8 seconds. A 1-second stable-target
@@ -470,5 +486,5 @@ Still to exercise physically:
 - Exact Home Assistant Core version was not exposed through that interface.
 - Existing Zigbee2MQTT external-converter paths could not be inspected through that interface.
 - Raw Zigbee2MQTT interview flags and full device-registry metadata were not exposed through the bot's accessible entity-state interface.
-- Moving-only, stationary-only, combined-target, and clear states have been observed across all seven rich entities. The post-debounce verification ended occupied after a later re-entry, so that run alone does not establish a final sustained-clear endpoint; clear behavior and the 60-second refresh were established in the preceding capture.
+- Moving-only, stationary-only, combined-target, and clear states have been observed across all seven rich entities. The post-debounce verification ended occupied after a later re-entry, so that run alone does not establish a final sustained-clear endpoint; clear behavior and the earlier 60-second refresh were established in the preceding capture. The current 5-minute refresh has not yet been timed on hardware.
 - Initial LD2410 parameter readback and all three remote configuration write/readback/restoration cycles are physically verified. Controlled failure preserved the confirmed baseline, but forced mismatch rollback on the current complete-record implementation, negative-ACK retry/timeout, restart-command, factory-reset-command, and forced-overflow paths remain physically unverified.

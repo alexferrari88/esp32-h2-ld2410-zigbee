@@ -16,16 +16,17 @@ typedef struct {
     size_t event_count;
 } fake_io_t;
 
-static const radar_config_values_t BASELINE = {5U, 8U, 7U};
-static const radar_config_values_t PRIOR_SHADOW = {9U, 6U, 5U};
+static const radar_config_values_t BASELINE = {5U, 1U, 13U, 1U};
+static const radar_config_values_t PRIOR_SHADOW = {9U, 2U, 8U, 0U};
 
 static bool values_equal(const radar_config_values_t *left,
                          const radar_config_values_t *right)
 {
     return left->presence_clear_timeout_seconds ==
                right->presence_clear_timeout_seconds &&
-           left->max_moving_gate == right->max_moving_gate &&
-           left->max_stationary_gate == right->max_stationary_gate;
+           left->minimum_gate == right->minimum_gate &&
+           left->maximum_gate == right->maximum_gate &&
+           left->out_polarity == right->out_polarity;
 }
 
 static void record_event(fake_io_t *fake, event_t event,
@@ -82,18 +83,18 @@ static void test_all_routes_write_complete_configuration(void)
         uint32_t desired;
     } cases[] = {
         {RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT, 12U},
-        {RADAR_CONFIG_MAX_MOVING_GATE, 6U},
-        {RADAR_CONFIG_MAX_STATIONARY_GATE, 4U},
+        {RADAR_CONFIG_MINIMUM_GATE, 6U},
+        {RADAR_CONFIG_MAXIMUM_GATE, 4U},
     };
     for (size_t i = 0U; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         radar_config_values_t desired = BASELINE;
         radar_config_values_t shadow = PRIOR_SHADOW;
         if (cases[i].field == RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT) {
             desired.presence_clear_timeout_seconds = (uint16_t)cases[i].desired;
-        } else if (cases[i].field == RADAR_CONFIG_MAX_MOVING_GATE) {
-            desired.max_moving_gate = (uint8_t)cases[i].desired;
+        } else if (cases[i].field == RADAR_CONFIG_MINIMUM_GATE) {
+            desired.minimum_gate = (uint8_t)cases[i].desired;
         } else {
-            desired.max_stationary_gate = (uint8_t)cases[i].desired;
+            desired.maximum_gate = (uint8_t)cases[i].desired;
         }
         fake_io_t fake = successful_io(desired);
         assert(radar_config_transaction_execute(
@@ -112,10 +113,10 @@ static void test_invalid_requests_perform_no_io(void)
 {
     const radar_config_request_t invalid[] = {
         {(radar_config_field_t)99, 1U},
-        {RADAR_CONFIG_MAX_MOVING_GATE, 1U},
-        {RADAR_CONFIG_MAX_MOVING_GATE, 9U},
-        {RADAR_CONFIG_MAX_STATIONARY_GATE, 1U},
-        {RADAR_CONFIG_MAX_STATIONARY_GATE, 9U},
+        {RADAR_CONFIG_MINIMUM_GATE, 14U},
+        {RADAR_CONFIG_MINIMUM_GATE, 255U},
+        {RADAR_CONFIG_MAXIMUM_GATE, 14U},
+        {RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT, 4U},
         {RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT, 0x10000UL},
     };
     for (size_t i = 0U; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
@@ -134,7 +135,7 @@ static void test_baseline_read_failure_retains_shadow(void)
     fake_io_t fake = {0};
     radar_config_values_t shadow = PRIOR_SHADOW;
     assert(radar_config_transaction_execute(
-               &(radar_config_request_t){RADAR_CONFIG_MAX_MOVING_GATE, 6U},
+               &(radar_config_request_t){RADAR_CONFIG_MINIMUM_GATE, 6U},
                &OPERATIONS, &fake, &shadow) ==
            RADAR_CONFIG_RESULT_FAILED_UNCONFIRMED);
     assert(fake.event_count == 1U);
@@ -146,7 +147,7 @@ static void test_write_failure_rolls_back_and_publishes_final_readback(void)
     fake_io_t fake = {0};
     radar_config_values_t final = BASELINE;
     radar_config_values_t shadow = PRIOR_SHADOW;
-    final.max_stationary_gate = 6U;
+    final.maximum_gate = 6U;
     fake.reads[0] = BASELINE;
     fake.reads[1] = final;
     fake.read_results[0] = true;
@@ -154,11 +155,11 @@ static void test_write_failure_rolls_back_and_publishes_final_readback(void)
     fake.write_results[0] = false;
     fake.write_results[1] = true;
     assert(radar_config_transaction_execute(
-               &(radar_config_request_t){RADAR_CONFIG_MAX_STATIONARY_GATE, 4U},
+               &(radar_config_request_t){RADAR_CONFIG_MAXIMUM_GATE, 4U},
                &OPERATIONS, &fake, &shadow) ==
            RADAR_CONFIG_RESULT_FAILED_CONFIRMED);
     assert(fake.event_count == 4U);
-    assert(fake.written[1].max_stationary_gate == 4U);
+    assert(fake.written[1].maximum_gate == 4U);
     assert(values_equal(&fake.written[2], &BASELINE));
     assert(values_equal(&shadow, &final));
 }
@@ -187,8 +188,8 @@ static void test_mismatch_and_rollback_failure_publish_final_readback(void)
     radar_config_values_t mismatch = BASELINE;
     radar_config_values_t final = BASELINE;
     radar_config_values_t shadow = PRIOR_SHADOW;
-    mismatch.max_moving_gate = 7U;
-    final.max_moving_gate = 6U;
+    mismatch.minimum_gate = 7U;
+    final.minimum_gate = 6U;
     fake.reads[0] = BASELINE;
     fake.reads[1] = mismatch;
     fake.reads[2] = final;
@@ -198,13 +199,44 @@ static void test_mismatch_and_rollback_failure_publish_final_readback(void)
     fake.write_results[0] = true;
     fake.write_results[1] = false;
     assert(radar_config_transaction_execute(
-               &(radar_config_request_t){RADAR_CONFIG_MAX_MOVING_GATE, 6U},
+               &(radar_config_request_t){RADAR_CONFIG_MINIMUM_GATE, 6U},
                &OPERATIONS, &fake, &shadow) ==
            RADAR_CONFIG_RESULT_FAILED_CONFIRMED);
     assert(fake.event_count == 5U);
-    assert(fake.written[1].max_moving_gate == 6U);
+    assert(fake.written[1].minimum_gate == 6U);
     assert(values_equal(&fake.written[3], &BASELINE));
     assert(values_equal(&shadow, &final));
+}
+
+static void test_inverted_range_does_not_write(void)
+{
+    fake_io_t fake = {0};
+    radar_config_values_t shadow = PRIOR_SHADOW;
+    fake.reads[0] = BASELINE;
+    fake.read_results[0] = true;
+    assert(radar_config_transaction_execute(
+               &(radar_config_request_t){RADAR_CONFIG_MAXIMUM_GATE, 0U},
+               &OPERATIONS, &fake, &shadow) == RADAR_CONFIG_RESULT_INVALID_REQUEST);
+    assert(fake.read_count == 1U && fake.write_count == 0U);
+    assert(values_equal(&shadow, &PRIOR_SHADOW));
+}
+
+static void test_polarity_mismatch_requires_rollback(void)
+{
+    radar_config_values_t desired = BASELINE;
+    desired.presence_clear_timeout_seconds = 6U;
+    fake_io_t fake = successful_io(desired);
+    fake.reads[1].out_polarity = 0U;
+    fake.reads[2] = BASELINE;
+    fake.read_results[2] = true;
+    fake.write_results[1] = true;
+    radar_config_values_t shadow = PRIOR_SHADOW;
+    assert(radar_config_transaction_execute(
+               &(radar_config_request_t){RADAR_CONFIG_PRESENCE_CLEAR_TIMEOUT, 6U},
+               &OPERATIONS, &fake, &shadow) == RADAR_CONFIG_RESULT_FAILED_CONFIRMED);
+    assert(fake.write_count == 2U);
+    assert(fake.written[1].out_polarity == BASELINE.out_polarity);
+    assert(values_equal(&shadow, &BASELINE));
 }
 
 int main(void)
@@ -215,6 +247,8 @@ int main(void)
     test_write_failure_rolls_back_and_publishes_final_readback();
     test_readback_failure_rolls_back_then_requires_final_readback();
     test_mismatch_and_rollback_failure_publish_final_readback();
-    puts("All 6 radar configuration transaction tests passed.");
+    test_inverted_range_does_not_write();
+    test_polarity_mismatch_requires_rollback();
+    puts("All 8 radar configuration transaction tests passed.");
     return 0;
 }

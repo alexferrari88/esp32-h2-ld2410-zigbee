@@ -165,6 +165,10 @@ static esp_err_t command_locked(struct ld2410_driver *driver,
     uint8_t frame[LD2410_MAX_COMMAND_FRAME_SIZE];
     const size_t frame_length = ld2410_build_command_frame(
         frame, sizeof(frame), command, value, value_length);
+    if (driver->config.ld2412 &&
+        (command == LD2410_COMMAND_SET_PARAMETERS ||
+         command == LD2410_COMMAND_READ_PARAMETERS ||
+         command == LD2410_COMMAND_SET_SENSITIVITY)) return ESP_ERR_NOT_SUPPORTED;
     if (frame_length == 0U) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -264,7 +268,11 @@ esp_err_t ld2410_create(const ld2410_config_t *config,
         error = ESP_ERR_NO_MEM;
         goto fail;
     }
-    ld2410_parser_init(&driver->parser, parser_callback, driver);
+    if (config->ld2412) {
+        ld2410_parser_init_ld2412(&driver->parser, parser_callback, driver);
+    } else {
+        ld2410_parser_init(&driver->parser, parser_callback, driver);
+    }
     ld2410_link_state_init(&driver->link, config->offline_timeout_ms);
     uart_config = (uart_config_t){
         .baud_rate = config->baud_rate,
@@ -605,5 +613,28 @@ esp_err_t ld2410_restart(ld2410_handle_t handle)
         xSemaphoreGiveRecursive(handle->command_mutex);
         return ESP_OK;
     }
+    return finish_session(handle, error);
+}
+
+esp_err_t ld2412_read_basic_config(ld2410_handle_t handle, ld2412_basic_config_t *config)
+{
+    if (handle == NULL || !handle->config.ld2412 || config == NULL) return ESP_ERR_INVALID_ARG;
+    esp_err_t error = ld2410_configuration_begin(handle);
+    if (error != ESP_OK) return error;
+    ld2410_ack_data_t ack;
+    error = command_locked(handle, LD2412_COMMAND_READ_BASIC, NULL, 0U, &ack);
+    if (error == ESP_OK && !ld2412_decode_basic_config(&ack, config))
+        error = ESP_ERR_INVALID_RESPONSE;
+    return finish_session(handle, error);
+}
+
+esp_err_t ld2412_write_basic_config(ld2410_handle_t handle, const ld2412_basic_config_t *config)
+{
+    uint8_t value[5];
+    if (handle == NULL || !handle->config.ld2412 ||
+        !ld2412_encode_basic_config(config, value)) return ESP_ERR_INVALID_ARG;
+    esp_err_t error = ld2410_configuration_begin(handle);
+    if (error != ESP_OK) return error;
+    error = command_locked(handle, LD2412_COMMAND_SET_BASIC, value, sizeof(value), NULL);
     return finish_session(handle, error);
 }

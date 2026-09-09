@@ -61,13 +61,13 @@ assert.ok(customCluster);
 assert.deepEqual(
     JSON.parse(JSON.stringify({
         presenceClearTimeout: customCluster.args.attributes.presenceClearTimeout,
-        maximumMovingGate: customCluster.args.attributes.maximumMovingGate,
-        maximumStationaryGate: customCluster.args.attributes.maximumStationaryGate,
+        minimumDistanceGate: customCluster.args.attributes.minimumDistanceGate,
+        maximumDistanceGate: customCluster.args.attributes.maximumDistanceGate,
     })),
     {
         presenceClearTimeout: {name: 'presenceClearTimeout', ID: 0x0100, type: 0x21, write: true},
-        maximumMovingGate: {name: 'maximumMovingGate', ID: 0x0101, type: 0x20, write: true},
-        maximumStationaryGate: {name: 'maximumStationaryGate', ID: 0x0102, type: 0x20, write: true},
+        minimumDistanceGate: {name: 'minimumDistanceGate', ID: 0x0103, type: 0x20, write: true},
+        maximumDistanceGate: {name: 'maximumDistanceGate', ID: 0x0104, type: 0x20, write: true},
     },
 );
 console.log('PASS: configuration attributes retain their wire contract');
@@ -79,16 +79,16 @@ assert.equal(controls.length, 3);
 const timeout = controls.find((entry) => entry.args.name === 'presence_clear_timeout');
 assert.ok(timeout);
 assert.equal(timeout.args.unit, 's');
-assert.equal(timeout.args.valueMin, 0);
+assert.equal(timeout.args.valueMin, 5);
 assert.equal(timeout.args.valueMax, 65535);
 assert.equal(timeout.args.valueStep, 1);
 assert.equal(timeout.args.access, 'ALL');
 assert.equal(timeout.args.reporting, false);
-for (const name of ['maximum_moving_gate', 'maximum_stationary_gate']) {
+for (const name of ['minimum_distance_gate', 'maximum_distance_gate']) {
     const control = controls.find((entry) => entry.args.name === name);
     assert.ok(control);
-    assert.equal(control.args.valueMin, 2);
-    assert.equal(control.args.valueMax, 8);
+    assert.equal(control.args.valueMin, 0);
+    assert.equal(control.args.valueMax, 13);
     assert.equal(control.args.valueStep, 1);
     assert.equal(control.args.access, 'ALL');
     assert.equal(control.args.reporting, false);

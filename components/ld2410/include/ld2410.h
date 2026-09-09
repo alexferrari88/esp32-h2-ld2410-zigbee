@@ -8,6 +8,7 @@
 #include "esp_err.h"
 #include "ld2410_driver_core.h"
 #include "ld2410_parser.h"
+#include "ld2412_core.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,6 +33,7 @@ typedef void (*ld2410_state_callback_t)(const ld2410_state_event_t *event,
 
 typedef struct {
     uart_port_t uart_port;
+    bool ld2412;
     int tx_gpio;
     int rx_gpio;
     int baud_rate;
@@ -100,6 +102,9 @@ esp_err_t ld2410_set_gate_sensitivity(ld2410_handle_t handle,
 esp_err_t ld2410_set_bluetooth_enabled(ld2410_handle_t handle, bool enabled);
 esp_err_t ld2410_factory_reset(ld2410_handle_t handle);
 esp_err_t ld2410_restart(ld2410_handle_t handle);
+
+esp_err_t ld2412_read_basic_config(ld2410_handle_t handle, ld2412_basic_config_t *config);
+esp_err_t ld2412_write_basic_config(ld2410_handle_t handle, const ld2412_basic_config_t *config);
 
 #ifdef __cplusplus
 }

@@ -3,26 +3,28 @@
 Disconnect USB power before changing any wire.
 
 ```text
-ESP32-H2-DevKitM-1        HLK-LD2410C
+ESP32-H2-DevKitM-1        HLK-LD2412S
 ──────────────────        ────────────
-5V                 ─────► VCC
+5V                 ─────► +5V
 GND                ─────► GND
 GPIO10  [UART RX]  ◄───── TX
 GPIO11  [UART TX]  ─────► RX
 ```
 
-The LD2410C `OUT` pin is deliberately not connected. Presence is derived from validated UART frames, not the module's digital output.
+The LD2412S `OUT` pin is deliberately not connected. Presence is derived from validated UART frames, not the module's digital output.
+
+Use either GND pin. Leave `3V3` unconnected when using `+5V`; do not power both supply inputs. Follow the printed labels because the connector layout differs from LD2410C.
 
 ## UART
 
-- Baud: 256000
+- Baud: 115200
 - Data bits: 8
 - Parity: none
 - Stop bits: 1
 - Flow control: none
 - Protocol byte order: little-endian
 
-The LD2410C requires a 5 V supply capable of at least 200 mA. Its UART signalling is 3.3 V TTL-compatible. A common ground is mandatory.
+The LD2412S requires a 5 V supply capable of at least 200 mA. Its UART signalling is 3.3 V TTL-compatible. A common ground is mandatory.
 
 ## USB connectors
 
